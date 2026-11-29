@@ -53,38 +53,49 @@ async function instagramRows(token:string,id:string,start:string,end:string){
  }
  return [...rows.entries()].map(([date,values])=>({day:date,...values}));
 }
-export async function POST(){
- const session=await createSupabaseServerClient();
- if(!session)return NextResponse.json({error:"Database unavailable."},{status:503});
- const {data:{user}}=await session.auth.getUser();
- if(!user)return NextResponse.json({error:"Unauthorized."},{status:401});
- const workspace=await getActiveWorkspace(session,user.id);
- if(!workspace)return NextResponse.json({error:"Create a workspace first."},{status:409});
+export async function POST(req:Request){
  const db=createSupabaseAdminClient();
+ let ownerId:string,workspaceId:string;
+ const secret=process.env.CRON_SECRET;
+ if(secret&&req.headers.get("authorization")==="Bearer "+secret){
+  const body=await req.json().catch(()=>null);
+  if(!body||typeof body.ownerId!=="string"||typeof body.workspaceId!=="string")return NextResponse.json({error:"Cron ownerId and workspaceId are required."},{status:400});
+  ownerId=body.ownerId;workspaceId=body.workspaceId;
+ }else{
+  const session=await createSupabaseServerClient();
+  if(!session)return NextResponse.json({error:"Database unavailable."},{status:503});
+  const {data:{user}}=await session.auth.getUser();
+  if(!user)return NextResponse.json({error:"Unauthorized."},{status:401});
+  const active=await getActiveWorkspace(session,user.id);
+  if(!active)return NextResponse.json({error:"Create a workspace first."},{status:409});
+  ownerId=user.id;workspaceId=active.id;
+ }
+ const {data:workspace}=await db.from("channel_workspaces").select("id").eq("id",workspaceId).eq("owner_id",ownerId).eq("is_active",true).maybeSingle();
+ if(!workspace)return NextResponse.json({error:"Workspace not found."},{status:404});
  const end=new Date(Date.now()-86400000),start=new Date(end.getTime()-27*86400000);
  const startDate=day(start),endDate=day(end);
  const results:{platform:string;rows:number;error?:string}[]=[];
- const {data:yt}=await db.from("youtube_connections").select("*").eq("owner_id",user.id).eq("workspace_id",workspace.id).maybeSingle();
+ const {data:yt}=await db.from("youtube_connections").select("*").eq("owner_id",ownerId).eq("workspace_id",workspaceId).maybeSingle();
  if(yt){
   try{
    let token=decryptPlatformToken(yt.encrypted_access_token);
    if(!yt.token_expires_at||Date.parse(yt.token_expires_at)<Date.now()+60000)token=await refreshYouTube(db,yt);
    const rows=await youtubeRows(token,startDate,endDate);
-   const payload=rows.map(r=>({owner_id:user.id,workspace_id:workspace.id,platform:"youtube",metric_date:r.day,views:num(r.views),watch_time_minutes:num(r.estimatedMinutesWatched),average_view_duration_seconds:num(r.averageViewDuration),average_percentage_viewed:num(r.averageViewPercentage),likes:num(r.likes),comments:num(r.comments),shares:num(r.shares),subscribers_gained:num(r.subscribersGained),source:"youtube_analytics_api",raw_metrics:r,synced_at:new Date().toISOString()}));
+   const payload=rows.map(r=>({owner_id:ownerId,workspace_id:workspaceId,platform:"youtube",metric_date:r.day,views:num(r.views),watch_time_minutes:num(r.estimatedMinutesWatched),average_view_duration_seconds:num(r.averageViewDuration),average_percentage_viewed:num(r.averageViewPercentage),likes:num(r.likes),comments:num(r.comments),shares:num(r.shares),subscribers_gained:num(r.subscribersGained),source:"youtube_analytics_api",raw_metrics:r,synced_at:new Date().toISOString()}));
    if(payload.length){const {error}=await db.from("platform_analytics_daily").upsert(payload,{onConflict:"owner_id,workspace_id,platform,metric_date"});if(error)throw new Error(error.message);}
    results.push({platform:"youtube",rows:payload.length});
   }catch(e){results.push({platform:"youtube",rows:0,error:e instanceof Error?e.message:"Sync failed."});}
  }else results.push({platform:"youtube",rows:0,error:"YouTube is not connected in this workspace."});
- const {data:ig}=await db.from("instagram_connections").select("*").eq("owner_id",user.id).eq("workspace_id",workspace.id).maybeSingle();
+ const {data:ig}=await db.from("instagram_connections").select("*").eq("owner_id",ownerId).eq("workspace_id",workspaceId).maybeSingle();
  if(ig){
   try{
    const token=decryptToken(ig.encrypted_page_access_token);
    const rows=await instagramRows(token,ig.instagram_user_id,startDate,endDate);
-   const payload=rows.map(r=>({owner_id:user.id,workspace_id:workspace.id,platform:"instagram",metric_date:r.day,views:num(r.views),reach:num(r.reach),likes:num(r.total_interactions),source:"instagram_graph_insights",raw_metrics:r,synced_at:new Date().toISOString()}));
+   const payload=rows.map(r=>({owner_id:ownerId,workspace_id:workspaceId,platform:"instagram",metric_date:r.day,views:num(r.views),reach:num(r.reach),likes:num(r.total_interactions),source:"instagram_graph_insights",raw_metrics:r,synced_at:new Date().toISOString()}));
    if(payload.length){const {error}=await db.from("platform_analytics_daily").upsert(payload,{onConflict:"owner_id,workspace_id,platform,metric_date"});if(error)throw new Error(error.message);}
    results.push({platform:"instagram",rows:payload.length});
   }catch(e){results.push({platform:"instagram",rows:0,error:e instanceof Error?e.message:"Sync failed."});}
  }else results.push({platform:"instagram",rows:0,error:"Instagram is not connected in this workspace."});
  const ok=results.some(x=>x.rows>0);
- return NextResponse.json({ok,workspaceId:workspace.id,period:{start:startDate,end:endDate},results,limitations:["YouTube retention and watch-time metrics depend on Analytics API scope and channel eligibility.","Instagram returns only metrics supported for the connected professional account and granted permissions.","Revenue is not included; platform revenue reporting requires separate monetization access and account eligibility."]},{status:ok?200:502});
+ return NextResponse.json({ok,workspaceId,period:{start:startDate,end:endDate},results,limitations:["YouTube retention and watch-time metrics depend on Analytics API scope and channel eligibility.","Instagram returns only metrics supported for the connected professional account and granted permissions.","Revenue is not included; platform revenue reporting requires separate monetization access and account eligibility."]},{status:ok?200:502});
 }
