@@ -70,3 +70,37 @@ end;$$;
 revoke all on function public.invoke_ephemeral_n8n_publishing_dispatch() from public,anon,authenticated;
 select cron.unschedule(jobid) from cron.job where jobname='ephemeral-n8n-publishing-dispatch';
 select cron.schedule('ephemeral-n8n-publishing-dispatch','* * * * *','select public.invoke_ephemeral_n8n_publishing_dispatch();');
+
+
+-- Daily research also uses Supabase's minute scheduler. The application performs
+-- the AI request directly; no n8n container is started for this single API call.
+create or replace function public.claim_daily_content_schedule(p_schedule_id uuid,p_local_date date)
+returns boolean language plpgsql security definer set search_path=public as $$
+begin
+ update public.automation_schedules
+ set dispatching_on=p_local_date,updated_at=now()
+ where id=p_schedule_id and enabled=true
+   and last_dispatched_on is distinct from p_local_date
+   and (dispatching_on is null or dispatching_on is distinct from p_local_date
+        or updated_at < now()-interval '15 minutes');
+ return found;
+end;$$;
+revoke all on function public.claim_daily_content_schedule(uuid,date) from public,anon,authenticated;
+grant execute on function public.claim_daily_content_schedule(uuid,date) to service_role;
+
+create or replace function public.invoke_daily_content_scheduler()
+returns void language plpgsql security definer set search_path=public,extensions,vault as $$
+declare app_url text; cron_secret text;
+begin
+ select decrypted_secret into app_url from vault.decrypted_secrets where name='ephemeral_n8n_app_url' limit 1;
+ select decrypted_secret into cron_secret from vault.decrypted_secrets where name='ephemeral_n8n_cron_secret' limit 1;
+ if app_url is null or cron_secret is null then raise warning 'Daily research scheduler Vault secrets are missing.';return;end if;
+ perform net.http_get(
+  url:=rtrim(app_url,'/')||'/api/cron/daily-content',
+  headers:=jsonb_build_object('Authorization','Bearer '||cron_secret),
+  timeout_milliseconds:=10000
+ );
+end;$$;
+revoke all on function public.invoke_daily_content_scheduler() from public,anon,authenticated;
+select cron.unschedule(jobid) from cron.job where jobname='aiwithbhai-daily-content-scheduler';
+select cron.schedule('aiwithbhai-daily-content-scheduler','* * * * *','select public.invoke_daily_content_scheduler();');
