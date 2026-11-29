@@ -83,7 +83,18 @@ export async function PATCH(request:Request){
  if(body.status==="approved"){
    if(["queued","processing","ready"].includes(String(existing.video_production_status)))
      return NextResponse.json({error:"This idea has already been approved or queued."},{status:409});
-   const appUrl=new URL(request.url).origin;
+   const appUrl=process.env.NEXT_PUBLIC_APP_URL?.trim().replace(/\/+$/, "");
+   if(!appUrl)return NextResponse.json({error:"NEXT_PUBLIC_APP_URL is required for the production callback. Configure it in Vercel and redeploy."},{status:503});
+   let parsedAppUrl:URL;
+   try{
+     parsedAppUrl=new URL(appUrl);
+   }catch{
+     return NextResponse.json({error:"NEXT_PUBLIC_APP_URL must be a valid absolute URL."},{status:503});
+   }
+   if(!["https:","http:"].includes(parsedAppUrl.protocol))
+     return NextResponse.json({error:"NEXT_PUBLIC_APP_URL must use HTTP or HTTPS."},{status:503});
+   if(process.env.VERCEL_ENV==="production"&&(parsedAppUrl.protocol!=="https:"||["localhost","127.0.0.1","::1"].includes(parsedAppUrl.hostname)))
+     return NextResponse.json({error:"Production callback URL must be a public HTTPS URL, not localhost."},{status:503});
    const queueSecret=process.env.N8N_WEBHOOK_SECRET;
    const approvedScript=String(existing.script_package?.voiceover||existing.script_package?.script||"").trim();
    if(!approvedScript)return NextResponse.json({error:"This idea has no approved narration. Regenerate its script package before approval."},{status:422});
