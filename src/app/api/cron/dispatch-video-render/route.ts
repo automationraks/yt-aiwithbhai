@@ -58,7 +58,7 @@ export async function POST(request: Request) {
       const message = e instanceof Error ? e.message : "GitHub dispatch failed.";
       const exhausted = Number(job.dispatch_attempts) >= 5;
       await db.from("video_render_jobs").update({
-        dispatch_status: exhausted ? "failed" : "queued",
+        status: exhausted ? "failed" : "queued",
         dispatch_status: exhausted ? "failed" : "pending",
         dispatch_lock_expires_at: null,
         error: message.slice(0, 1200),
