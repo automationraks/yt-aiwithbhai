@@ -31,3 +31,30 @@ jobs:
           SUPABASE_SERVICE_ROLE_KEY: ci-placeholder-service-role-key
           GEMINI_API_KEY: ci-placeholder-gemini-key
           YOUTUBE_API_KEY: ci-placeholder-youtube-key
+      - name: Validate publishing workflow graph
+        run: |
+          node - <<'NODE'
+          const fs = require('node:fs');
+          const workflow = JSON.parse(fs.readFileSync('n8n/platform-publishing.json', 'utf8'));
+          const names = new Set(workflow.nodes.map(node => node.name));
+          const ids = workflow.nodes.map(node => node.id);
+          if (new Set(ids).size !== ids.length) throw new Error('Duplicate n8n node IDs');
+          for (const [source, groups] of Object.entries(workflow.connections)) {
+            if (!names.has(source)) throw new Error('Missing n8n source node: ' + source);
+            for (const edge of (groups.main || []).flat()) {
+              if (!names.has(edge.node)) throw new Error('Missing n8n target node: ' + edge.node);
+            }
+          }
+          for (const required of ['Validate and split platform targets', 'YouTube credentials available?', 'Instagram credentials available?', 'Callback - YouTube published', 'Callback - Instagram published']) {
+            if (!names.has(required)) throw new Error('Missing required publishing node: ' + required);
+          }
+          console.log('Validated ' + workflow.nodes.length + ' n8n nodes and all connections.');
+          NODE
+      - name: Validate renderer source syntax
+        run: |
+          node --check local-worker/src/server.js
+          node --check local-worker/src/renderer.js
+          node --check local-worker/src/tts.js
+          python3 -m py_compile local-worker/src/transcribe.py
+      - name: Build renderer Docker image
+        run: docker build -t aiwithbhai-renderer:ci ./local-worker
