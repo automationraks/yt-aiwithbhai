@@ -8,7 +8,6 @@ alter table public.publishing_targets add constraint publishing_targets_dispatch
  check(dispatch_status in ('pending','dispatching','sent','running','completed','failed','not_configured'));
 update public.publishing_targets set dispatch_status='pending',dispatch_attempts=0 where status='scheduled' and dispatch_status='not_configured';
 update public.publishing_targets p set channel_workspace_id=i.channel_workspace_id from public.content_ideas i where i.id=p.idea_id and p.channel_workspace_id is null;
-create index if not exists publishing_targets_workspace_idx on public.publishing_targets(owner_id,channel_workspace_id,scheduled_at);\nupdate public.publishing_targets p set channel_workspace_id=i.channel_workspace_id from public.content_ideas i where i.id=p.idea_id and p.channel_workspace_id is null;
 create index if not exists publishing_targets_workspace_idx on public.publishing_targets(owner_id,channel_workspace_id,scheduled_at);
 create index if not exists publishing_targets_ephemeral_dispatch_idx on public.publishing_targets(dispatch_status,scheduled_at) where status='scheduled';
 
