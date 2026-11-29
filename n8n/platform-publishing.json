@@ -699,7 +699,7 @@
         "sendBody": true,
         "contentType": "json",
         "specifyBody": "json",
-        "jsonBody": "={{ {snippet:{title:$('Build public video URL').item.json.title,description:$('Build public video URL').item.json.caption,categoryId:'28',defaultLanguage:'en'},status:{privacyStatus:'public',selfDeclaredMadeForKids:false}} }}",
+        "jsonBody": "={{ {snippet:{title:$('Build public video URL').item.json.title,description:$('Build public video URL').item.json.caption,categoryId:'28',defaultLanguage:'en'},status:{privacyStatus:$env.YOUTUBE_DEFAULT_PRIVACY_STATUS || 'public',selfDeclaredMadeForKids:false}} }}",
         "options": {
           "response": {
             "response": {
