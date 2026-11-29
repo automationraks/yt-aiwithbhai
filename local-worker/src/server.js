@@ -94,6 +94,7 @@ async function runOneJob(jobId){
   console.error("Cloud render job "+row.id+" failed ("+attempts+"/"+maxAttempts+"):",message);
   await logEvent(row,retryable?"worker_retry_scheduled":"worker_failed","worker_failed",retryable?"retry_scheduled":"failed",retryable?"Render failed; retry scheduled with exponential backoff.":"Render failed after maximum attempts.",{error:message.slice(0,1000),attempts,maxAttempts,retryAt:retryable?retryAt:null});
   await update(row.id,{status:retryable?"queued":"failed",dispatch_status:retryable?"pending":"failed",dispatch_lock_expires_at:null,error:message.slice(0,1500),last_failed_at:new Date().toISOString(),next_attempt_at:retryable?retryAt:null,completed_at:retryable?null:new Date().toISOString(),claimed_by:null,lease_expires_at:null});
+  await db.from("content_ideas").update({video_production_status:retryable?"queued":"failed",video_verification:{stage:retryable?"retry_scheduled":"render_failed",jobId:row.id,detail:message.slice(0,800),retryAt:retryable?retryAt:null}}).eq("id",row.idea_id).eq("owner_id",row.owner_id);
   if(!retryable&&row.payload?.callbackUrl)await callback(row.payload,{ownerId:row.payload.ownerId,ideaId:row.payload.ideaId,status:"failed",error:message.slice(0,800)}).catch(err=>console.error("Failure callback failed:",err));
   throw e;
  }finally{
