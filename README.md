@@ -465,9 +465,9 @@ Instagram daily insights require an eligible professional account and the Meta p
 
 ### Scheduled sync and reliability
 
-- Vercel Cron invokes `/api/cron/platform-analytics-sync` daily at 07:00 IST.
+- Vercel Cron invokes `/api/cron/trend-research` daily at 05:15 IST and `/api/cron/platform-analytics-sync` daily at 07:00 IST.
 - The legacy channel-snapshot endpoint is retained for manual compatibility but is no longer scheduled; it delegates to the workspace-scoped sync.
-- Trend research reserves YouTube API quota before search/statistics calls. Quota accounting covers calls made by this application, not other clients using the same Google Cloud project.
+- Trend research runs on a daily schedule, reserves YouTube API quota before search/statistics calls, generates bilingual AI analysis and feeds eligible opportunities into the content-opportunity scores. Quota accounting covers calls made by this application, not other clients using the same Google Cloud project.
 - The recovery cron detects stale render/scene jobs. The incident dashboard permits guarded manual retry only when the linked job is actually failed and has attempts remaining. It does not cancel active n8n executions or blindly retry running jobs.
 
 ### Remaining external activation
