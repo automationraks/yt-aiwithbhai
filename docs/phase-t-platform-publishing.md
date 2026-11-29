@@ -91,3 +91,24 @@ The application repository cannot complete these provider-side steps without acc
 Migration `20261130000400_render_retry_backoff.sql` adds bounded exponential retry scheduling for transient render failures and expired worker leases. The renderer retries up to each job's configured `max_attempts` (default 3), with delays starting at 30 seconds and capped at 6 hours. Exhausted jobs are marked failed and only then send the terminal failure callback. Apply this migration after the Phase Q reliability migration and before deploying the updated renderer.
 
 The worker still requires a continuously running cloud container. The local-worker health endpoint is bound to loopback by default; place it behind a private service/network or configure an authenticated health proxy rather than exposing the worker control surface publicly.
+
+## Final validation corrections (2026-11-29)
+
+- The scheduled publishing workflow now preserves the validated schedule payload across webhook callbacks and signed-URL creation by reading immutable inputs from the validation node. This avoids losing owner, workspace, platform, caption and callback data when HTTP Request nodes replace the current item.
+- Corrected the YouTube binary upload connection to use the actual node name and route its response to the publishing callback.
+- Added explicit YouTube and Instagram credential checks. Credential lookup failures now report failed platform callbacks rather than leaving scheduled targets indefinitely in a publishing state.
+- Instagram processing status polling reports errors through the existing bounded polling/failure callback path.
+- Set `YOUTUBE_DEFAULT_PRIVACY_STATUS=private` for acceptance tests. The workflow defaults to `public` only when that variable is unset; switch back to `public` only after a private/unlisted test succeeds and the owner approves public publishing.
+- Static workflow validation confirms all 30 nodes have unique IDs, all connections resolve to existing nodes, and no node is disconnected. This does not replace importing and executing the workflow in n8n Cloud.
+
+## Final migration order
+
+After applying all earlier migrations that are not yet present in the target Supabase project, apply these final migrations in order:
+
+1. `20261130000100_final_operational_hardening.sql`
+2. `20261130000200_workspace_report_isolation.sql`
+3. `20261130000300_instagram_research_workspace_scope.sql`
+4. `20261130000400_render_retry_backoff.sql`
+5. `20261130000500_scheduler_attempt_rotation.sql`
+
+The retry migration also updates the associated content idea to failed when an expired worker lease exhausts its retry limit. This SQL must be applied before deploying the matching renderer code.

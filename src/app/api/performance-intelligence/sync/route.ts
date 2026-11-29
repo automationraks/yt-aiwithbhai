@@ -10,9 +10,10 @@ export const maxDuration=60;
 const day=(d:Date)=>d.toISOString().slice(0,10);
 const num=(v:unknown)=>{const n=Number(v??0);return Number.isFinite(n)?n:0;};
 type MetricRow={day:string;views?:number;reach?:number;total_interactions?:number;[key:string]:string|number|undefined};
+type SyncResult={platform:string;rows:number;error?:string;skipped?:boolean};
 async function youtubeRows(token:string,start:string,end:string):Promise<MetricRow[]>{
  const url=new URL("https://youtubeanalytics.googleapis.com/v2/reports");
- url.search=new URLSearchParams({ids:"channel==MINE",startDate:start,endDate:end,metrics:"views,estimatedMinutesWatched,averageViewDuration,averageViewPercentage,likes,comments,shares,subscribersGained",dimensions:"day",sort:"day"}).toString();
+ url.search=new URLSearchParams({ids:"channel==MINE",startDate:start,endDate:end,metrics:"views,estimatedMinutesWatched,averageViewDuration,averageViewPercentage,likes,comments,shares,subscribersGained,estimatedRevenue",dimensions:"day",sort:"day"}).toString();
  const response=await fetch(url,{headers:{Authorization:"Bearer "+token},cache:"no-store",signal:AbortSignal.timeout(25000)});
  const data=await response.json();
  if(!response.ok)throw new Error(data.error?.message||"YouTube Analytics API failed. Confirm yt-analytics.readonly scope and API access.");
@@ -27,7 +28,8 @@ async function refreshYouTube(db:ReturnType<typeof createSupabaseAdminClient>,ro
  const response=await fetch("https://oauth2.googleapis.com/token",{method:"POST",headers:{"content-type":"application/x-www-form-urlencoded"},body:new URLSearchParams({client_id:clientId,client_secret:clientSecret,refresh_token:refresh,grant_type:"refresh_token"}),cache:"no-store",signal:AbortSignal.timeout(15000)});
  const data=await response.json();
  if(!response.ok||!data.access_token)throw new Error(data.error_description||"YouTube token refresh failed.");
- await db.from("youtube_connections").update({encrypted_access_token:encryptPlatformToken(data.access_token),token_expires_at:data.expires_in?new Date(Date.now()+num(data.expires_in)*1000).toISOString():null,connection_status:"connected"}).eq("id",row.id);
+ const {error:updateError}=await db.from("youtube_connections").update({encrypted_access_token:encryptPlatformToken(data.access_token),token_expires_at:data.expires_in?new Date(Date.now()+num(data.expires_in)*1000).toISOString():null,connection_status:"connected"}).eq("id",row.id);
+ if(updateError)throw new Error("Token refreshed but could not persist it: "+updateError.message);
  return String(data.access_token);
 }
 async function instagramRows(token:string,id:string,start:string,end:string):Promise<MetricRow[]>{
@@ -74,28 +76,29 @@ export async function POST(req:Request){
  if(!workspace)return NextResponse.json({error:"Workspace not found."},{status:404});
  const end=new Date(Date.now()-86400000),start=new Date(end.getTime()-27*86400000);
  const startDate=day(start),endDate=day(end);
- const results:{platform:string;rows:number;error?:string}[]=[];
+ const results:SyncResult[]=[];
  const {data:yt}=await db.from("youtube_connections").select("*").eq("owner_id",ownerId).eq("workspace_id",workspaceId).maybeSingle();
  if(yt){
   try{
    let token=decryptPlatformToken(yt.encrypted_access_token);
    if(!yt.token_expires_at||Date.parse(yt.token_expires_at)<Date.now()+60000)token=await refreshYouTube(db,yt);
    const rows=await youtubeRows(token,startDate,endDate);
-   const payload=rows.map(r=>({owner_id:ownerId,workspace_id:workspaceId,platform:"youtube",metric_date:r.day,views:num(r.views),watch_time_minutes:num(r.estimatedMinutesWatched),average_view_duration_seconds:num(r.averageViewDuration),average_percentage_viewed:num(r.averageViewPercentage),likes:num(r.likes),comments:num(r.comments),shares:num(r.shares),subscribers_gained:num(r.subscribersGained),source:"youtube_analytics_api",raw_metrics:r,synced_at:new Date().toISOString()}));
+   const payload=rows.map(r=>({owner_id:ownerId,workspace_id:workspaceId,platform:"youtube",metric_date:r.day,views:num(r.views),watch_time_minutes:num(r.estimatedMinutesWatched),average_view_duration_seconds:num(r.averageViewDuration),average_percentage_viewed:num(r.averageViewPercentage),likes:num(r.likes),comments:num(r.comments),shares:num(r.shares),subscribers_gained:num(r.subscribersGained),revenue:num(r.estimatedRevenue),currency:"USD",source:"youtube_analytics_api",raw_metrics:r,synced_at:new Date().toISOString()}));
    if(payload.length){const {error}=await db.from("platform_analytics_daily").upsert(payload,{onConflict:"owner_id,workspace_id,platform,metric_date"});if(error)throw new Error(error.message);}
    results.push({platform:"youtube",rows:payload.length});
   }catch(e){results.push({platform:"youtube",rows:0,error:e instanceof Error?e.message:"Sync failed."});}
- }else results.push({platform:"youtube",rows:0,error:"YouTube is not connected in this workspace."});
+ }else results.push({platform:"youtube",rows:0,skipped:true});
  const {data:ig}=await db.from("instagram_connections").select("*").eq("owner_id",ownerId).eq("workspace_id",workspaceId).maybeSingle();
  if(ig){
   try{
    const token=decryptToken(ig.encrypted_page_access_token);
    const rows=await instagramRows(token,ig.instagram_user_id,startDate,endDate);
-   const payload=rows.map(r=>({owner_id:ownerId,workspace_id:workspaceId,platform:"instagram",metric_date:r.day,views:num(r.views),reach:num(r.reach),likes:num(r.total_interactions),source:"instagram_graph_insights",raw_metrics:r,synced_at:new Date().toISOString()}));
+   const payload=rows.map(r=>({owner_id:ownerId,workspace_id:workspaceId,platform:"instagram",metric_date:r.day,views:num(r.views),reach:num(r.reach),total_interactions:num(r.total_interactions),source:"instagram_graph_insights",raw_metrics:r,synced_at:new Date().toISOString()}));
    if(payload.length){const {error}=await db.from("platform_analytics_daily").upsert(payload,{onConflict:"owner_id,workspace_id,platform,metric_date"});if(error)throw new Error(error.message);}
    results.push({platform:"instagram",rows:payload.length});
   }catch(e){results.push({platform:"instagram",rows:0,error:e instanceof Error?e.message:"Sync failed."});}
- }else results.push({platform:"instagram",rows:0,error:"Instagram is not connected in this workspace."});
- const ok=results.some(x=>x.rows>0);
- return NextResponse.json({ok,workspaceId,period:{start:startDate,end:endDate},results,limitations:["YouTube retention and watch-time metrics depend on Analytics API scope and channel eligibility.","Instagram returns only metrics supported for the connected professional account and granted permissions.","Revenue is not included; platform revenue reporting requires separate monetization access and account eligibility."]},{status:ok?200:502});
+ }else results.push({platform:"instagram",rows:0,skipped:true});
+ const connectedResults=results.filter(x=>!x.skipped);
+ const ok=connectedResults.length>0&&connectedResults.every(x=>!x.error);
+ return NextResponse.json({ok,workspaceId,period:{start:startDate,end:endDate},results,limitations:["YouTube retention and watch-time metrics depend on Analytics API scope and channel eligibility.","Instagram returns only metrics supported for the connected professional account and granted permissions.","YouTube estimatedRevenue is reported only when the connected channel and OAuth scopes are eligible; it is a channel-level estimate in USD, not a guaranteed payout or video-level attribution. Instagram revenue is not imported by this sync."]},{status:ok?200:502});
 }

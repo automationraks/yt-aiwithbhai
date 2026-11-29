@@ -19,21 +19,35 @@ begin
   end if;
 
   -- Recover expired leases and apply the same bounded backoff as normal failures.
-  update public.video_render_jobs
-     set status = case when attempts >= max_attempts then 'failed' else 'queued' end,
-         error = case when attempts >= max_attempts
-                      then coalesce(error, 'Worker lease expired after maximum attempts.')
-                      else coalesce(error, 'Worker lease expired; retry scheduled.') end,
-         last_failed_at = now(),
-         next_attempt_at = case when attempts >= max_attempts then null
-           else now() + make_interval(secs => least(21600, (30 * power(2, greatest(attempts - 1, 0)))::integer)) end,
-         completed_at = case when attempts >= max_attempts then now() else null end,
-         claimed_by = null,
-         lease_expires_at = null,
-         updated_at = now()
-   where status = 'processing'
-     and lease_expires_at is not null
-     and lease_expires_at < now();
+  with expired as (
+    update public.video_render_jobs
+       set status = case when attempts >= max_attempts then 'failed' else 'queued' end,
+           error = case when attempts >= max_attempts
+                        then coalesce(error, 'Worker lease expired after maximum attempts.')
+                        else coalesce(error, 'Worker lease expired; retry scheduled.') end,
+           last_failed_at = now(),
+           next_attempt_at = case when attempts >= max_attempts then null
+             else now() + make_interval(secs => least(21600, (30 * power(2, greatest(attempts - 1, 0)))::integer)) end,
+           completed_at = case when attempts >= max_attempts then now() else null end,
+           claimed_by = null,
+           lease_expires_at = null,
+           updated_at = now()
+     where status = 'processing'
+       and lease_expires_at is not null
+       and lease_expires_at < now()
+    returning idea_id, owner_id, status, id, error
+  )
+  update public.content_ideas i
+     set video_production_status = 'failed',
+         video_verification = jsonb_build_object(
+           'stage', 'render_failed',
+           'jobId', expired.id,
+           'error', expired.error
+         )
+    from expired
+   where expired.status = 'failed'
+     and i.id = expired.idea_id
+     and i.owner_id = expired.owner_id;
 
   return query
   with candidate as (

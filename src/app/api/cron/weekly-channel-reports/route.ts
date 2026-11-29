@@ -14,7 +14,7 @@ function summarize(rows:Row[],platform:"youtube"|"instagram",from:string,to:stri
 }
 export async function GET(req:NextRequest){
  const secret=process.env.CRON_SECRET;if(!secret||req.headers.get("authorization")!=="Bearer "+secret)return NextResponse.json({error:"Unauthorized"},{status:401});
- const db=createSupabaseAdminClient(),now=new Date(),end=date(now),start=date(new Date(now.getTime()-7*86400000)),previousStart=date(new Date(now.getTime()-14*86400000));
+ const db=createSupabaseAdminClient(),now=new Date(),end=date(now),start=date(new Date(now.getTime()-6*86400000)),previousEnd=date(new Date(now.getTime()-7*86400000)),previousStart=date(new Date(now.getTime()-13*86400000));
  const {data:workspaces,error:workspaceError}=await db.from("channel_workspaces").select("id,owner_id").eq("is_active",true).order("created_at",{ascending:true}).limit(50);
  if(workspaceError)return NextResponse.json({error:workspaceError.message},{status:500});
  const generated:string[]=[],failed:Array<{workspaceId:string;error:string}>=[];
@@ -24,7 +24,7 @@ export async function GET(req:NextRequest){
    if(error)throw error;
    const rows=(data??[]) as Row[];
    const current={youtube:summarize(rows,"youtube",start,end),instagram:summarize(rows,"instagram",start,end)};
-   const previous={youtube:summarize(rows,"youtube",previousStart,start),instagram:summarize(rows,"instagram",previousStart,start)};
+   const previous={youtube:summarize(rows,"youtube",previousStart,previousEnd),instagram:summarize(rows,"instagram",previousStart,previousEnd)};
    const recommendations:string[]=[];
    for(const platform of ["youtube","instagram"] as const){const c=current[platform],p=previous[platform];if(!c.available){recommendations.push("Collect more daily "+platform+" snapshots before drawing growth conclusions.");continue;}if(c.audienceChange!==null)recommendations.push(platform+": audience change over the current period was "+c.audienceChange+". Review top posts and audience response before changing the content mix.");if(c.engagementRate>0)recommendations.push(platform+": latest sampled interaction rate was "+c.engagementRate.toFixed(2)+"%. Compare individual post performance before repeating formats.");if(p.available&&p.recentViews>0&&c.recentViews<p.recentViews)recommendations.push(platform+": latest sampled views are below the prior period sample; test alternative hooks and review publishing consistency.");}
    if(!recommendations.length)recommendations.push("Continue collecting daily snapshots to establish a reliable baseline.");

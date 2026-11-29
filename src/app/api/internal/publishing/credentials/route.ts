@@ -11,7 +11,7 @@ async function refreshYouTube(db:ReturnType<typeof createSupabaseAdminClient>,ro
  const clientId=process.env.YOUTUBE_OAUTH_CLIENT_ID,clientSecret=process.env.YOUTUBE_OAUTH_CLIENT_SECRET;if(!clientId||!clientSecret)throw new Error("YouTube OAuth client credentials are missing.");
  const response=await fetch("https://oauth2.googleapis.com/token",{method:"POST",headers:{"content-type":"application/x-www-form-urlencoded"},body:new URLSearchParams({client_id:clientId,client_secret:clientSecret,refresh_token:refresh,grant_type:"refresh_token"}),cache:"no-store",signal:AbortSignal.timeout(15000)});
  const data=await response.json() as {access_token?:string;expires_in?:number;error_description?:string};if(!response.ok||!data.access_token)throw new Error(data.error_description||"YouTube token refresh failed.");
- const encrypted=encryptPlatformToken(data.access_token);await db.from("youtube_connections").update({encrypted_access_token:encrypted,token_expires_at:data.expires_in?new Date(Date.now()+data.expires_in*1000).toISOString():null,connection_status:"connected",updated_at:new Date().toISOString()}).eq("id",row.id);
+ const encrypted=encryptPlatformToken(data.access_token);const {error:updateError}=await db.from("youtube_connections").update({encrypted_access_token:encrypted,token_expires_at:data.expires_in?new Date(Date.now()+data.expires_in*1000).toISOString():null,connection_status:"connected",updated_at:new Date().toISOString()}).eq("id",row.id);if(updateError)throw new Error("YouTube token refreshed but could not be persisted: "+updateError.message);
  return data.access_token;
 }
 export async function POST(req:Request){
