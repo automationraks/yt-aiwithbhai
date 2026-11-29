@@ -78,6 +78,7 @@ jobs:
           python --version
           node --check src/server.js
           node --check src/renderer.js
+          node --check src/visual-storyboard.js
           node --check src/tts.js
           python -c "import faster_whisper; print('Whisper ready')"
       - name: Render approved video
