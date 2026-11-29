@@ -26,7 +26,7 @@ jobs:
       GEMINI_TTS_VOICE: ${{ vars.GEMINI_TTS_VOICE || 'Kore' }}
       GEMINI_TTS_LANGUAGE: en-IN
       WHISPER_MODEL: small.en
-      HF_HOME: ${{ runner.temp }}/huggingface
+      HF_HOME: ${{ github.workspace }}/.cache/huggingface
       FFMPEG_PATH: ffmpeg
       FFPROBE_PATH: ffprobe
       PYTHON_PATH: python
@@ -56,7 +56,7 @@ jobs:
       - name: Cache Whisper model
         uses: actions/cache@v4
         with:
-          path: ${{ runner.temp }}/huggingface
+          path: ${{ github.workspace }}/.cache/huggingface
           key: whisper-small-en-${{ runner.os }}-v1
       - name: Install renderer dependencies
         working-directory: local-worker
