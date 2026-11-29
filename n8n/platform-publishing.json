@@ -403,7 +403,8 @@
         "options": {
           "timeout": 30000
         }
-      }
+      },
+      "onError": "continueRegularOutput"
     },
     {
       "id": "ig-evaluate",
@@ -632,7 +633,8 @@
         "options": {
           "timeout": 30000
         }
-      }
+      },
+      "onError": "continueRegularOutput"
     },
     {
       "id": "yt-creds",
@@ -744,6 +746,130 @@
         }
       },
       "onError": "continueRegularOutput"
+    },
+    {
+      "id": "yt-credential-check",
+      "name": "YouTube credentials available?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1900,
+        40
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "leftValue": "={{$json.accessToken}}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "notEmpty"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "ig-credential-check",
+      "name": "Instagram credentials available?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1900,
+        700
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "leftValue": "={{$json.accessToken}}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "notEmpty"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "yt-credential-failed",
+      "name": "Callback - YouTube credentials unavailable",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2140,
+        40
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{$('Build public video URL').item.json.callback.url}}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "x-publishing-callback-secret",
+              "value": "={{$env.N8N_PUBLISHING_CALLBACK_SECRET}}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "={{ { ownerId:$('Build public video URL').item.json.ownerId, ideaId:$('Build public video URL').item.json.ideaId, platform:'youtube', status:'failed', error:$json.error?.message || $json.error || 'youtube credentials unavailable' } }}",
+        "options": {
+          "timeout": 30000
+        }
+      }
+    },
+    {
+      "id": "ig-credential-failed",
+      "name": "Callback - Instagram credentials unavailable",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2140,
+        700
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{$('Build public video URL').item.json.callback.url}}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "x-publishing-callback-secret",
+              "value": "={{$env.N8N_PUBLISHING_CALLBACK_SECRET}}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "={{ { ownerId:$('Build public video URL').item.json.ownerId, ideaId:$('Build public video URL').item.json.ideaId, platform:'instagram', status:'failed', error:$json.error?.message || $json.error || 'instagram credentials unavailable' } }}",
+        "options": {
+          "timeout": 30000
+        }
+      }
     }
   ],
   "connections": {
@@ -995,7 +1121,7 @@
       "main": [
         [
           {
-            "node": "Create Instagram Reel container",
+            "node": "Instagram credentials available?",
             "type": "main",
             "index": 0
           }
@@ -1006,7 +1132,7 @@
       "main": [
         [
           {
-            "node": "Download video for YouTube",
+            "node": "YouTube credentials available?",
             "type": "main",
             "index": 0
           }
@@ -1029,6 +1155,42 @@
         [
           {
             "node": "Callback - YouTube published",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "YouTube credentials available?": {
+      "main": [
+        [
+          {
+            "node": "Download video for YouTube",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Callback - YouTube credentials unavailable",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Instagram credentials available?": {
+      "main": [
+        [
+          {
+            "node": "Create Instagram Reel container",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Callback - Instagram credentials unavailable",
             "type": "main",
             "index": 0
           }
