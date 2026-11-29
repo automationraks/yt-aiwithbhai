@@ -420,3 +420,68 @@ The repository now includes importable n8n workflows and a Windows FFmpeg worker
 - `docs/n8n-import-and-credentials.md` — compact n8n import reference.
 
 The worker does not need an inbound public URL or Cloudflare Tunnel. It polls the private Supabase queue over outbound HTTPS. Video publishing remains manual. Apply the migrations and configure the account-specific secrets before activating either workflow.
+
+
+## Release completion and activation checklist (29 Nov 2026)
+
+The repository now includes the U/V/W/Y implementation extensions and the workspace-scoped analytics sync. A green GitHub Actions run validates the code only; it does not prove that Supabase migrations, OAuth permissions, Vercel Cron, n8n workflows or the separate scene worker are active.
+
+### Apply these new migrations in order
+
+After confirming earlier migrations through Phase T are applied, run these files in the Supabase SQL Editor in this order:
+
+1. `supabase/migrations/20261129000100_phase_v_workspace_analytics.sql` — workspace ownership for channel metric history and weekly reports.
+2. `supabase/migrations/20261129000200_platform_analytics_daily.sql` — daily YouTube / Instagram analytics records.
+
+The Phase U/V/W/Y schema is in `20261127000900_phases_u_v_w_y_intelligence_performance_reliability_scale.sql`. Apply it if it is not already in the remote migration history. Do not blindly re-run older migrations; compare the remote migration history and schema first.
+
+### Vercel environment
+
+Confirm these server-only values are configured:
+
+- `CRON_SECRET`
+- `NEXT_PUBLIC_APP_URL` (for example, the deployed Vercel origin)
+- `YOUTUBE_OAUTH_CLIENT_ID`
+- `YOUTUBE_OAUTH_CLIENT_SECRET`
+- `YOUTUBE_OAUTH_REDIRECT_URI` (exactly `https://<your-domain>/api/youtube/callback`)
+- `PLATFORM_TOKEN_ENCRYPTION_KEY` (base64-encoded 32-byte key)
+- `META_APP_ID`
+- `META_APP_SECRET`
+- `META_REDIRECT_URI` (exactly `https://<your-domain>/api/instagram/callback`)
+- `META_LOGIN_CONFIG_ID`
+- `META_GRAPH_VERSION`
+- `META_TOKEN_ENCRYPTION_KEY` (a separate base64-encoded 32-byte key)
+- `N8N_PUBLISHING_CALLBACK_SECRET`
+- `YOUTUBE_API_KEY`
+- `GEMINI_API_KEY` and optionally `GROQ_API_KEY`
+
+Never reuse one encryption key for both token formats. Never place server secrets in a `NEXT_PUBLIC_` variable.
+
+### Reconnect YouTube and Instagram
+
+The YouTube OAuth flow now requests `yt-analytics.readonly` in addition to upload/read scopes. Existing YouTube connections do not gain this scope automatically: disconnect/reconnect the account and grant the updated permission. Google API access and OAuth consent-screen verification may be required.
+
+Instagram daily insights require an eligible professional account and the Meta permissions supported by the selected Login configuration, including Instagram insights access. Reconnect after updating the Meta app configuration. The sync endpoint records only metrics actually returned by the Graph API; unsupported metrics remain absent, not estimated.
+
+### Scheduled sync and reliability
+
+- Vercel Cron invokes `/api/cron/platform-analytics-sync` daily at 07:00 IST.
+- The existing channel-snapshot cron is retained as a compatibility route and delegates to the workspace-scoped sync.
+- Trend research reserves YouTube API quota before search/statistics calls. Quota accounting covers calls made by this application, not other clients using the same Google Cloud project.
+- The recovery cron detects stale render/scene jobs. The incident dashboard permits guarded manual retry only when the linked job is actually failed and has attempts remaining. It does not cancel active n8n executions or blindly retry running jobs.
+
+### Remaining external activation
+
+1. Confirm the new SQL migrations completed successfully in the intended Supabase project.
+2. Confirm Vercel deployed the latest `main` commit and that Cron entries are visible.
+3. Reconnect YouTube and Instagram in Publishing Connections.
+4. Import the current `n8n/platform-publishing.json` into n8n Cloud, add its credentials/secrets, test with private/unlisted content, and activate only after callbacks are verified. The YouTube upload node in this workflow still uses an n8n-managed YouTube OAuth credential; the app's encrypted YouTube token broker is implemented but is not yet consumed by that upload node.
+5. Deploy `scene-worker/` as a separate Docker service, set its environment variables, and verify `/health`.
+6. Test one end-to-end approved production job and one test publishing job on each platform. Keep publishing private/unlisted until content, account, and callback behavior are confirmed.
+
+### Current product boundaries
+
+- Trend demand/competition/saturation are directional sample-based scores, not search-volume data or a complete market census.
+- Analytics sync is platform API based where scopes and account eligibility allow. Instagram insights availability varies by metric and account. Platform revenue is not automatically imported.
+- Workspace reporting and manual revenue attribution are available. Workspace invitations and full multi-user role enforcement are not yet complete; the current application session model and most APIs remain owner-scoped.
+- Human approval remains required before publishing. Do not enable unattended public publishing until the account-level tests above pass.
