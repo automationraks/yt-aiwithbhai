@@ -46,8 +46,6 @@ jobs:
         env:
           N8N_IMAGE: n8nio/n8n:2.0.3
           APP_URL: ${{ secrets.NEXT_PUBLIC_APP_URL }}
-          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
-          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
           CALLBACK_SECRET: ${{ secrets.N8N_PUBLISHING_CALLBACK_SECRET }}
           META_GRAPH_API_VERSION: ${{ secrets.META_GRAPH_API_VERSION }}
           YOUTUBE_DEFAULT_PRIVACY_STATUS: ${{ secrets.YOUTUBE_DEFAULT_PRIVACY_STATUS }}
