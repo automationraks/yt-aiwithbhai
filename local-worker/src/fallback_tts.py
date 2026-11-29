@@ -24,8 +24,8 @@ def main():
         elif provider == "piper":
             wav = root / "speech.wav"
             subprocess.run(
-                [sys.executable, "-m", "piper", "-m", model, "-f", str(wav), "--", text],
-                check=True, capture_output=True, text=True,
+                [sys.executable, "-m", "piper", "-m", model, "-f", str(wav), "--data-dir", str(Path(model).parent)],
+                input=text, check=True, capture_output=True, text=True,
             )
             source = str(wav)
         else:
