@@ -212,28 +212,6 @@
       }
     },
     {
-      "id": "yt-upload",
-      "name": "Upload YouTube video",
-      "type": "n8n-nodes-base.youTube",
-      "typeVersion": 1,
-      "position": [
-        2140,
-        180
-      ],
-      "parameters": {
-        "resource": "video",
-        "operation": "upload",
-        "title": "={{$('Build public video URL').item.json.title}}",
-        "regionCode": "IN",
-        "categoryId": "28",
-        "binaryPropertyName": "data",
-        "options": {
-          "privacyStatus": "public"
-        }
-      },
-      "onError": "continueRegularOutput"
-    },
-    {
       "id": "ig-create",
       "name": "Create Instagram Reel container",
       "type": "n8n-nodes-base.httpRequest",
@@ -347,7 +325,7 @@
         "sendBody": true,
         "contentType": "json",
         "specifyBody": "json",
-        "jsonBody": "={{ { ownerId:$('Build public video URL').item.json.ownerId, ideaId:$('Build public video URL').item.json.ideaId, platform:'youtube', status:$json.error?'failed':'published', platformPostId:$json.id, publishedUrl:$json.id?'https://www.youtube.com/watch?v='+$json.id:undefined, error:$json.error?.message } }}",
+        "jsonBody": "={{ { ownerId:$('Build public video URL').item.json.ownerId, ideaId:$('Build public video URL').item.json.ideaId, platform:'youtube', status:$json.error?'failed':(($json.body||$json).id?'published':'failed'), platformPostId:($json.body||$json).id, publishedUrl:($json.body||$json).id?'https://www.youtube.com/watch?v='+($json.body||$json).id:undefined, error:$json.error?.message||'YouTube upload returned no video id' } }}",
         "options": {
           "timeout": 30000
         }
@@ -407,7 +385,7 @@
       ],
       "parameters": {
         "method": "GET",
-        "url": "={{'https://graph.facebook.com/' + ($env.META_GRAPH_API_VERSION || 'v24.0') + '/' + $json.creationId}}",
+        "url": "={{'https://graph.facebook.com/' + ($env.META_GRAPH_API_VERSION || 'v25.0') + '/' + $json.creationId}}",
         "sendQuery": true,
         "queryParameters": {
           "parameters": [
@@ -417,7 +395,7 @@
             },
             {
               "name": "access_token",
-              "value": "={{$env.INSTAGRAM_ACCESS_TOKEN}}"
+              "value": "={{$('Get Instagram publishing credentials').item.json.accessToken}}"
             }
           ]
         },
@@ -436,7 +414,7 @@
         600
       ],
       "parameters": {
-        "jsCode": "const wait=$('Wait before Instagram status check').item.json; const status=$json.status_code; return [{json:{...$('Build public video URL').item.json,creationId:wait.creationId,pollAttempt:Number(wait.pollAttempt||1),statusCode:status}}];"
+        "jsCode": "const init=$('Initialize Instagram processing poll').item.json; const status=$json.status_code; const attempt=$('Increment Instagram poll attempt').isExecuted?$('Increment Instagram poll attempt').item.json.pollAttempt:init.pollAttempt; return [{json:{...$('Build public video URL').item.json,creationId:init.creationId,pollAttempt:Number(attempt||1),statusCode:status}}];"
       }
     },
     {
@@ -654,6 +632,117 @@
           "timeout": 30000
         }
       }
+    },
+    {
+      "id": "yt-creds",
+      "name": "Get YouTube publishing credentials",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1900,
+        20
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{$env.NEXT_PUBLIC_APP_URL + '/api/internal/publishing/credentials'}}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "x-publishing-callback-secret",
+              "value": "={{$env.N8N_PUBLISHING_CALLBACK_SECRET}}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "={{ {ownerId:$('Build public video URL').item.json.ownerId,workspaceId:$('Build public video URL').item.json.workspaceId,platform:'youtube'} }}",
+        "options": {
+          "timeout": 30000
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "yt-init",
+      "name": "Initiate YouTube resumable upload",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2380,
+        20
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "https://www.googleapis.com/upload/youtube/v3/videos?uploadType=resumable&part=snippet,status",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "={{'Bearer '+$('Get YouTube publishing credentials').item.json.accessToken} }"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json; charset=UTF-8"
+            },
+            {
+              "name": "X-Upload-Content-Type",
+              "value": "video/mp4"
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "={{ {snippet:{title:$('Build public video URL').item.json.title,description:$('Build public video URL').item.json.caption,categoryId:'28',defaultLanguage:'en'},status:{privacyStatus:'public',selfDeclaredMadeForKids:false}} }}",
+        "options": {
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "responseFormat": "json"
+            }
+          },
+          "timeout": 60000
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "yt-binary",
+      "name": "Upload video binary to YouTube",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2620,
+        20
+      ],
+      "parameters": {
+        "method": "PUT",
+        "url": "={{$('Initiate YouTube resumable upload').item.json.headers.location}}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "video/mp4"
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "binaryData",
+        "inputDataFieldName": "data",
+        "options": {
+          "response": {
+            "response": {
+              "responseFormat": "json"
+            }
+          },
+          "timeout": 300000
+        }
+      },
+      "onError": "continueRegularOutput"
     }
   ],
   "connections": {
@@ -727,7 +816,7 @@
       "main": [
         [
           {
-            "node": "Download video for YouTube",
+            "node": "Get YouTube publishing credentials",
             "type": "main",
             "index": 0
           }
@@ -745,7 +834,7 @@
       "main": [
         [
           {
-            "node": "Upload YouTube video",
+            "node": "Initiate YouTube resumable upload",
             "type": "main",
             "index": 0
           }
@@ -928,6 +1017,39 @@
         [
           {
             "node": "Create Instagram Reel container",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get YouTube publishing credentials": {
+      "main": [
+        [
+          {
+            "node": "Download video for YouTube",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Initiate YouTube resumable upload": {
+      "main": [
+        [
+          {
+            "node": "Upload video binary to YouTube",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Upload video binary to YouTube": {
+      "main": [
+        [
+          {
+            "node": "Callback - YouTube published",
             "type": "main",
             "index": 0
           }
