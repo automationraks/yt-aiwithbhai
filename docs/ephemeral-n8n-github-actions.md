@@ -27,8 +27,6 @@ Never expose the dispatch token or Supabase service-role key through a NEXT_PUBL
 Under Settings → Secrets and variables → Actions, add:
 - NEXT_PUBLIC_APP_URL
 - N8N_RUNNER_SECRET (same value as Vercel)
-- SUPABASE_URL
-- SUPABASE_SERVICE_ROLE_KEY
 - N8N_PUBLISHING_CALLBACK_SECRET (same value as Vercel)
 - META_GRAPH_API_VERSION (optional, defaults to v25.0)
 - YOUTUBE_DEFAULT_PRIVACY_STATUS (optional, defaults to public; use private for acceptance testing)
