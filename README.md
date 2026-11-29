@@ -415,7 +415,7 @@ The repository now includes importable n8n workflows and a Windows FFmpeg worker
 
 - `n8n/daily-content-research.json` — daily 6:00 AM IST research hand-off.
 - `n8n/approved-video-production.json` — validates the frozen approved script and queues a render job.
-- `local-worker/` — outbound-polling Gemini TTS + FFmpeg + faster-whisper renderer.
+- `local-worker/` — outbound-polling Gemini TTS with automatic Azure Speech fallback on Gemini quota/rate-limit errors, plus FFmpeg + faster-whisper renderer.
 - `docs/14-day-pilot-setup.md` — Supabase migration, Vercel variables, n8n credentials/import, Windows setup and test plan.
 - `docs/n8n-import-and-credentials.md` — compact n8n import reference.
 
@@ -485,3 +485,19 @@ Instagram daily insights require an eligible professional account and the Meta p
 - Analytics sync is platform API based where scopes and account eligibility allow. Instagram insights availability varies by metric and account. Platform revenue is not automatically imported.
 - Workspace reporting and manual revenue attribution are available. Workspace invitations and full multi-user role enforcement are not yet complete; the current application session model and most APIs remain owner-scoped.
 - Human approval remains required before publishing. Do not enable unattended public publishing until the account-level tests above pass.
+
+
+### Gemini TTS quota fallback (Azure Speech)
+
+The ephemeral GitHub Actions renderer uses Gemini TTS first. If Gemini returns a quota, rate-limit or temporary capacity response, it automatically retries the exact frozen approved narration through Azure AI Speech. Both providers return 24 kHz mono PCM so the existing FFmpeg audio pipeline remains unchanged. The worker records which provider generated the narration.
+
+To enable fallback, create an Azure AI Speech resource and add these **GitHub Actions repository secrets**:
+
+- `AZURE_SPEECH_KEY` — Speech resource key.
+- `AZURE_SPEECH_REGION` — resource region, such as `centralindia` if that is where the resource was created.
+
+Optional repository variable:
+
+- `AZURE_SPEECH_VOICE` — defaults to `en-IN-PrabhatNeural`. Use a voice supported by the selected Speech resource and locale.
+
+If the Azure credentials are absent, the worker retains Gemini-only behavior. If both providers fail, retry scheduling honors a provider-supplied retry delay (including Gemini's “retry in …” quota message) rather than immediately consuming the remaining attempts. The retry delay is capped at 24 hours per attempt. Azure usage is billed according to the Speech resource's pricing tier; the free F0 allowance is subject to Microsoft's current eligibility, limits and region availability. Configure a spending alert and test the voice before production.

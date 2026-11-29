@@ -19,12 +19,15 @@ jobs:
       SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
       SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
       GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+      AZURE_SPEECH_KEY: ${{ secrets.AZURE_SPEECH_KEY }}
+      AZURE_SPEECH_REGION: ${{ secrets.AZURE_SPEECH_REGION }}
       RENDER_WORKER_SECRET: ${{ secrets.RENDER_WORKER_SECRET }}
       RENDER_JOB_ID: ${{ inputs.job_id }}
       WORKER_ID: github-${{ github.run_id }}-${{ github.run_attempt }}
       GEMINI_TTS_MODEL: ${{ vars.GEMINI_TTS_MODEL || 'gemini-2.5-flash-preview-tts' }}
       GEMINI_TTS_VOICE: ${{ vars.GEMINI_TTS_VOICE || 'Kore' }}
       GEMINI_TTS_LANGUAGE: en-IN
+      AZURE_SPEECH_VOICE: ${{ vars.AZURE_SPEECH_VOICE || 'en-IN-PrabhatNeural' }}
       WHISPER_MODEL: small.en
       HF_HOME: ${{ github.workspace }}/.cache/huggingface
       FFMPEG_PATH: ffmpeg
