@@ -21,11 +21,6 @@ jobs:
           node-version: 22
           cache: npm
           cache-dependency-path: local-worker/package.json
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.11"
-      - name: Install FFmpeg
-        run: sudo apt-get update && sudo apt-get install -y ffmpeg
       - name: Install dependencies
         working-directory: local-worker
         run: npm install --no-audit --no-fund
