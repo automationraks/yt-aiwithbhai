@@ -119,14 +119,14 @@ export async function GET() {
   const instagram = results[1].status === "fulfilled" ? results[1].value : { connected: false, error: results[1].reason instanceof Error ? results[1].reason.message : "Instagram analytics unavailable." };
   const localDate = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
   const snapshots: Array<Record<string, unknown>> = [];
-  if (youtube.connected && "channel" in youtube && youtube.channel) {
+  if (workspace && youtube.connected && "channel" in youtube && youtube.channel) {
     const videos = youtube.recentVideos ?? [];
     const recentViews = videos.reduce((sum, video) => sum + Number(video.views ?? 0), 0);
     const recentLikes = videos.reduce((sum, video) => sum + Number(video.likes ?? 0), 0);
     const recentComments = videos.reduce((sum, video) => sum + Number(video.comments ?? 0), 0);
     snapshots.push({ owner_id: user.id, workspace_id: workspace?.id, platform: "youtube", snapshot_date: localDate, subscribers: youtube.channel.subscribers, total_views: youtube.channel.totalViews, video_count: youtube.channel.videos, media_count: youtube.channel.videos, recent_views: recentViews, recent_likes: recentLikes, recent_comments: recentComments, engagement_rate: recentViews ? ((recentLikes + recentComments) / recentViews) * 100 : 0, source: "live_api", metadata: { channel_id: youtube.channel.id } });
   }
-  if (instagram.connected && "account" in instagram && instagram.account) {
+  if (workspace && instagram.connected && "account" in instagram && instagram.account) {
     const media = instagram.recentMedia ?? [];
     const recentViews = media.reduce((sum, item) => sum + Number(item.views ?? 0), 0);
     const recentLikes = media.reduce((sum, item) => sum + Number(item.likes ?? 0), 0);
