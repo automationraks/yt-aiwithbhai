@@ -12,7 +12,7 @@ export async function POST(req:Request){
  const currency=typeof b.currency==="string"?b.currency.toUpperCase():"INR";if(!["INR","USD","EUR","GBP"].includes(currency))return NextResponse.json({error:"Unsupported currency."},{status:400});
  const {data:workspace}=await db.from("channel_workspaces").select("id").eq("id",b.workspaceId).eq("owner_id",user.id).eq("is_active",true).maybeSingle();if(!workspace)return NextResponse.json({error:"Workspace not found."},{status:404});
  let ideaId:string|null=null;if(b.ideaId){const {data:idea}=await db.from("content_ideas").select("id").eq("id",b.ideaId).eq("owner_id",user.id).eq("channel_workspace_id",workspace.id).maybeSingle();if(!idea)return NextResponse.json({error:"Content idea does not belong to this workspace."},{status:404});ideaId=idea.id;}
- const date=typeof b.date==="string"&&/^\\d{4}-\\d{2}-\\d{2}$/.test(b.date)?b.date:new Date().toISOString().slice(0,10);
+ const date=typeof b.date==="string"&&/^\d{4}-\d{2}-\d{2}$/.test(b.date)?b.date:new Date().toISOString().slice(0,10);
  const {data,error}=await db.from("revenue_attributions").insert({owner_id:user.id,workspace_id:workspace.id,idea_id:ideaId,platform:["youtube","instagram"].includes(b.platform)?b.platform:null,revenue_type:b.revenueType,amount,currency,attribution_date:date,attribution_model:"manual",evidence:{source:"business_overview_manual_entry",notes:typeof b.notes==="string"?b.notes.slice(0,1000):""}}).select("*").single();
  if(error)return NextResponse.json({error:error.message},{status:500});
  return NextResponse.json({attribution:data},{status:201});
