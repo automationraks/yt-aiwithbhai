@@ -22,3 +22,7 @@ update public.channel_workspaces
    set last_analytics_attempt_at = last_analytics_sync_at
  where last_analytics_attempt_at is null
    and last_analytics_sync_at is not null;
+
+-- Preserve Instagram's aggregate interaction metric without mislabelling it as likes.
+alter table public.platform_analytics_daily
+  add column if not exists total_interactions bigint;
