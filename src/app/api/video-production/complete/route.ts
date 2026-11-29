@@ -22,7 +22,7 @@ function transcriptMatches(expected: string, actual: string) {
 }
 
 export async function POST(request: Request) {
-  const secret = process.env.N8N_WEBHOOK_SECRET;
+  const secret = process.env.RENDER_WORKER_SECRET || process.env.N8N_WEBHOOK_SECRET;
   const supplied = request.headers.get("x-production-callback-secret") || "";
   if (!secret || !safeEqual(secret, supplied)) {
     return NextResponse.json({ error: "Unauthorized callback." }, { status: 401 });
