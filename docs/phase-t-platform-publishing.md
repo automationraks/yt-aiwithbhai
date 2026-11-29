@@ -47,7 +47,7 @@ The endpoint returns a short-lived access token to the trusted workflow only. Co
 
 ## Final integration updates (2026-11-30)
 
-The publishing workflow now obtains YouTube and Instagram access tokens from the encrypted workspace connection broker. YouTube publishing uses the Google resumable upload endpoint rather than an n8n-managed Google OAuth credential. Instagram container-status polling uses the same workspace token broker as container creation and publishing.
+The publishing workflow now obtains YouTube and Instagram access tokens from the encrypted workspace connection broker. YouTube publishing uses the Google resumable upload endpoint rather than an n8n-managed Google OAuth credential. Instagram container-status polling uses the same workspace token broker as container creation and publishing. The YouTube download node references the named signed-URL builder output because the credential broker replaces the current item JSON.
 
 After updating the repository, re-import `n8n/platform-publishing.json` into n8n Cloud, map the webhook header-auth credential, verify the environment variables below, and activate the workflow. A GitHub commit does not update an already imported n8n workflow.
 
