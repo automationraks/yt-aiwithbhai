@@ -44,7 +44,7 @@ export async function POST(request:Request){
  const payload={ownerId:b.ownerId,ideaId:idea.id,approvedScript:requestIdea.approvedScript,scriptHash:hash,targetDurationSeconds:Number(requestIdea.targetDurationSeconds),callbackUrl:callbackUrl,storage,segments:received,title:String(requestIdea.title??"AIWithBh@i technical short").slice(0,180),language:"en"};
  const {data:job,error:insertError}=await db.from("video_render_jobs").insert({owner_id:b.ownerId,idea_id:idea.id,script_hash:hash,status:"queued",payload}).select("id,status").single();
  if(insertError){await logWorkflowEvent({ownerId:b.ownerId,ideaId:idea.id,workflow:"video_production",eventKey:"queue_failed",stage:"queue_job",status:"failed",message:"Could not create the render queue job.",metadata:{error:insertError.message}});return NextResponse.json({error:"Could not queue job: "+insertError.message},{status:500});}
- await db.from("content_ideas").update({video_production_status:"queued",video_verification:{stage:"waiting_for_local_worker",jobId:job.id}}).eq("id",idea.id).eq("owner_id",b.ownerId);
- await logWorkflowEvent({ownerId:b.ownerId,ideaId:idea.id,workflow:"video_production",eventKey:"render_job_queued",stage:"render_job_queued",status:"queued",message:"Render job saved to the local-worker queue.",metadata:{jobId:job.id,segmentCount:received.length}});
+ await db.from("content_ideas").update({video_production_status:"queued",video_verification:{stage:"waiting_for_cloud_runner",jobId:job.id}}).eq("id",idea.id).eq("owner_id",b.ownerId);
+ await logWorkflowEvent({ownerId:b.ownerId,ideaId:idea.id,workflow:"video_production",eventKey:"render_job_queued",stage:"render_job_queued",status:"queued",message:"Render job saved to the cloud-render queue and awaiting temporary GitHub Actions dispatch.",metadata:{jobId:job.id,segmentCount:received.length}});
  return NextResponse.json({ok:true,queued:true,jobId:job.id,status:job.status},{status:202});
 }
