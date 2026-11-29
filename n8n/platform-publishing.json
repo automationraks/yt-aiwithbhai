@@ -89,7 +89,7 @@
       ],
       "parameters": {
         "method": "POST",
-        "url": "={{$env.SUPABASE_URL + '/storage/v1/object/sign/generated-videos/' + $json.videoStoragePath}}",
+        "url": "={{$env.SUPABASE_URL + '/storage/v1/object/sign/generated-videos/' + $('Validate and split platform targets').item.json.videoStoragePath}}",
         "authentication": "genericCredentialType",
         "genericAuthType": "httpHeaderAuth",
         "sendHeaders": true,
@@ -124,7 +124,7 @@
         300
       ],
       "parameters": {
-        "jsCode": "const prev=$('Create temporary Supabase video URL').item.json; const signed=prev.signedURL??prev.signedUrl; if(!signed) throw new Error('Supabase did not return signedURL.'); const base=$env.SUPABASE_URL.replace(/\\/$/,''); const url=signed.startsWith('http')?signed:base+'/storage/v1'+(signed.startsWith('/')?signed:'/'+signed); return [{json:{...$json,videoUrl:url}}];"
+        "jsCode": "const original=$('Validate and split platform targets').item.json; const response=$('Create temporary Supabase video URL').item.json; const signed=response.signedURL??response.signedUrl; if(!signed) throw new Error('Supabase did not return signedURL.'); const base=$env.SUPABASE_URL.replace(/\\\\/$/,''); const url=signed.startsWith('http')?signed:base+'/storage/v1'+(signed.startsWith('/')?signed:'/'+signed); return [{json:{...original,videoUrl:url}}];"
       }
     },
     {
@@ -842,33 +842,11 @@
         ]
       ]
     },
-    "Upload YouTube video": {
-      "main": [
-        [
-          {
-            "node": "Callback - YouTube published",
-            "type": "main",
-            "index": 0
-          }
-        ]
-      ]
-    },
     "Create Instagram Reel container": {
       "main": [
         [
           {
             "node": "Instagram container created?",
-            "type": "main",
-            "index": 0
-          }
-        ]
-      ]
-    },
-    "Wait for Instagram processing": {
-      "main": [
-        [
-          {
-            "node": "Publish Instagram Reel",
             "type": "main",
             "index": 0
           }
