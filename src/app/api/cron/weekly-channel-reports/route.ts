@@ -1,5 +1,5 @@
-import { NextRequest,NextResponse } from "next/server";
-import { createSupabaseAdminClient } from "@/lib/auth/session";
+import {NextRequest,NextResponse} from "next/server";
+import {createSupabaseAdminClient} from "@/lib/auth/session";
 export const runtime="nodejs";
 export const dynamic="force-dynamic";
 export const maxDuration=60;
@@ -15,12 +15,14 @@ function summarize(rows:Row[],platform:"youtube"|"instagram",from:string,to:stri
 export async function GET(req:NextRequest){
  const secret=process.env.CRON_SECRET;if(!secret||req.headers.get("authorization")!=="Bearer "+secret)return NextResponse.json({error:"Unauthorized"},{status:401});
  const db=createSupabaseAdminClient(),now=new Date(),end=date(now),start=date(new Date(now.getTime()-7*86400000)),previousStart=date(new Date(now.getTime()-14*86400000));
- const {data:users,error:userError}=await db.from("app_users").select("id");if(userError)return NextResponse.json({error:userError.message},{status:500});
- const generated:string[]=[],failed:Array<{ownerId:string;error:string}>=[];
- for(const user of users??[]){
+ const {data:workspaces,error:workspaceError}=await db.from("channel_workspaces").select("id,owner_id").eq("is_active",true).order("created_at",{ascending:true}).limit(50);
+ if(workspaceError)return NextResponse.json({error:workspaceError.message},{status:500});
+ const generated:string[]=[],failed:Array<{workspaceId:string;error:string}>=[];
+ for(const workspace of workspaces??[]){
   try{
-   const {data,error}=await db.from("channel_metric_snapshots").select("platform,snapshot_date,followers,subscribers,total_views,recent_views,recent_likes,recent_comments").eq("owner_id",user.id).gte("snapshot_date",previousStart).lte("snapshot_date",end);
-   if(error)throw error;const rows=(data??[]) as Row[];
+   const {data,error}=await db.from("channel_metric_snapshots").select("platform,snapshot_date,followers,subscribers,total_views,recent_views,recent_likes,recent_comments").eq("owner_id",workspace.owner_id).eq("workspace_id",workspace.id).gte("snapshot_date",previousStart).lte("snapshot_date",end);
+   if(error)throw error;
+   const rows=(data??[]) as Row[];
    const current={youtube:summarize(rows,"youtube",start,end),instagram:summarize(rows,"instagram",start,end)};
    const previous={youtube:summarize(rows,"youtube",previousStart,start),instagram:summarize(rows,"instagram",previousStart,start)};
    const recommendations:string[]=[];
@@ -31,10 +33,11 @@ export async function GET(req:NextRequest){
    try{
     if(process.env.GEMINI_API_KEY){const model=process.env.GEMINI_MODEL||"gemini-2.5-flash";const r=await fetch("https://generativelanguage.googleapis.com/v1beta/models/"+model+":generateContent?key="+process.env.GEMINI_API_KEY,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({contents:[{parts:[{text:prompt}]}],generationConfig:{responseMimeType:"application/json",temperature:0.3}}),signal:AbortSignal.timeout(18000)});const d=await r.json();if(r.ok){const raw=d.candidates?.[0]?.content?.parts?.map((x:{text?:string})=>x.text??"").join("")??"";const parsed=JSON.parse(raw);if(typeof parsed.summary==="string"&&Array.isArray(parsed.recommendations)){summary=parsed.summary;recommendations.splice(0,recommendations.length,...parsed.recommendations.map(String).slice(0,5));generatedBy="gemini";}}}
     if(generatedBy==="rules_fallback"&&process.env.GROQ_API_KEY){const r=await fetch("https://api.groq.com/openai/v1/chat/completions",{method:"POST",headers:{"Authorization":"Bearer "+process.env.GROQ_API_KEY,"Content-Type":"application/json"},body:JSON.stringify({model:process.env.GROQ_MODEL||"llama-3.3-70b-versatile",messages:[{role:"user",content:prompt}],temperature:0.3,response_format:{type:"json_object"}}),signal:AbortSignal.timeout(18000)});const d=await r.json();if(r.ok){const parsed=JSON.parse(d.choices?.[0]?.message?.content??"{}");if(typeof parsed.summary==="string"&&Array.isArray(parsed.recommendations)){summary=parsed.summary;recommendations.splice(0,recommendations.length,...parsed.recommendations.map(String).slice(0,5));generatedBy="groq";}}}
-   }catch{/* Keep factual rule-based report if provider is unavailable. */}
+   }catch{/* Keep the factual rules-based fallback. */}
    const report={title:"Weekly Channel Growth Report",summary,youtube:{current:current.youtube,previous:previous.youtube},instagram:{current:current.instagram,previous:previous.instagram},recommendations,generatedAt:now.toISOString(),generatedBy,dataQuality:{snapshotCount:rows.length,limitations:["Instagram reach and impressions are not included unless explicitly returned by the connected API.","Latest media sample metrics are not full account-wide weekly totals."]}};
-   const {error:saveError}=await db.from("channel_weekly_reports").upsert({owner_id:user.id,week_start:start,week_end:end,report,generated_at:now.toISOString()},{onConflict:"owner_id,week_start,week_end"});if(saveError)throw saveError;generated.push(user.id);
-  }catch(e){failed.push({ownerId:user.id,error:e instanceof Error?e.message:"Weekly report generation failed."});}
+   const {error:saveError}=await db.from("channel_weekly_reports").upsert({owner_id:workspace.owner_id,workspace_id:workspace.id,week_start:start,week_end:end,report,generated_at:now.toISOString()},{onConflict:"owner_id,workspace_id,week_start,week_end"});if(saveError)throw saveError;
+   generated.push(workspace.id);
+  }catch(e){failed.push({workspaceId:workspace.id,error:e instanceof Error?e.message:"Weekly report generation failed."});}
  }
- return NextResponse.json({ok:failed.length===0,weekStart:start,weekEnd:end,owners:users?.length??0,generated:generated.length,failed});
+ return NextResponse.json({ok:failed.length===0,weekStart:start,weekEnd:end,workspaces:workspaces?.length??0,generated:generated.length,failed});
 }
