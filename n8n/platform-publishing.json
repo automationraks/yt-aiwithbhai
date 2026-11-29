@@ -89,26 +89,20 @@
       ],
       "parameters": {
         "method": "POST",
-        "url": "={{$env.SUPABASE_URL + '/storage/v1/object/sign/generated-videos/' + $json.videoStoragePath}}",
-        "authentication": "genericCredentialType",
-        "genericAuthType": "httpHeaderAuth",
+        "url": "={{$env.NEXT_PUBLIC_APP_URL + '/api/internal/ephemeral-n8n/signed-video-url'}}",
         "sendHeaders": true,
         "headerParameters": {
           "parameters": [
             {
-              "name": "apikey",
-              "value": "={{$env.SUPABASE_SERVICE_ROLE_KEY}}"
-            },
-            {
-              "name": "Authorization",
-              "value": "={{'Bearer ' + $env.SUPABASE_SERVICE_ROLE_KEY}}"
+              "name": "x-ephemeral-runner-secret",
+              "value": "={{$env.N8N_RUNNER_SECRET}}"
             }
           ]
         },
         "sendBody": true,
         "contentType": "json",
         "specifyBody": "json",
-        "jsonBody": "={{ { expiresIn:3600 } }}",
+        "jsonBody": "={{ {ownerId:$json.ownerId,ideaId:$json.ideaId,videoStoragePath:$json.videoStoragePath} }}",
         "options": {
           "timeout": 30000
         }
@@ -124,7 +118,7 @@
         300
       ],
       "parameters": {
-        "jsCode": "const prev=$('Create temporary Supabase video URL').item.json; const signed=prev.signedURL??prev.signedUrl; if(!signed) throw new Error('Supabase did not return signedURL.'); const base=$env.SUPABASE_URL.replace(/\\/$/,''); const url=signed.startsWith('http')?signed:base+'/storage/v1'+(signed.startsWith('/')?signed:'/'+signed); return [{json:{...$json,videoUrl:url}}];"
+        "jsCode": "const prev=$('Create temporary Supabase video URL').item.json; const signed=prev.signedURL??prev.signedUrl; if(!signed || !String(signed).startsWith('http')) throw new Error('Application did not return an absolute signed video URL.'); return [{json:{...$json,videoUrl:signed}}];"
       }
     },
     {
