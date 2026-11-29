@@ -21,7 +21,7 @@ export async function GET() {
  if (!ws) return NextResponse.json({ opportunities: [], activeWorkspace: null });
  const { data, error } = await db.from("content_opportunity_scores").select("*")
   .eq("owner_id", user.id).eq("workspace_id", ws.id).order("overall_score", { ascending: false }).limit(50);
- if (error) return NextResponse.json({ error: "Apply Phase L-P migration before loading opportunities.", details: error.message }, { status: 503 });
+ if (error) return NextResponse.json({ error: "Required database updates are missing. Apply the latest database migrations and try again.", details: error.message }, { status: 503 });
  return NextResponse.json({ opportunities: data ?? [], activeWorkspace: ws });
 }
 export async function POST() {

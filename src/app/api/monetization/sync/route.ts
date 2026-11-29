@@ -29,7 +29,7 @@ export async function POST(request: Request) {
  };
  const { data, error } = await db.from("platform_analytics_imports")
   .upsert(metrics, { onConflict: "owner_id,workspace_id,platform,report_date,source" }).select("*").single();
- if (error) return NextResponse.json({ error: "Could not import analytics. Apply Phase L-P migration first.", details: error.message }, { status: 500 });
+ if (error) return NextResponse.json({ error: "Could not import analytics. Required database updates are missing. Apply the latest database migrations and try again.", details: error.message }, { status: 500 });
  if (metrics.revenue > 0) {
   const { data: existingRevenue } = await db.from("monetization_entries").select("id")
    .eq("owner_id", user.id).eq("workspace_id", ws.id).eq("platform", platform)

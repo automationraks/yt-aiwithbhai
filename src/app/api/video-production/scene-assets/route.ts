@@ -13,7 +13,7 @@ export async function GET() {
  if (!ws) return NextResponse.json({ jobs: [] });
  const { data, error } = await db.from("scene_asset_jobs").select("*").eq("owner_id", user.id)
   .eq("workspace_id", ws.id).order("created_at", { ascending: false }).limit(100);
- if (error) return NextResponse.json({ error: "Apply Phase L-P migration first.", details: error.message }, { status: 503 });
+ if (error) return NextResponse.json({ error: "Required database updates are missing. Apply the latest database migrations and try again.", details: error.message }, { status: 503 });
  return NextResponse.json({ jobs: data ?? [] });
 }
 export async function POST(request: Request) {
