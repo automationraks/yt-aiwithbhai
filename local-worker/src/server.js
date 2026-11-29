@@ -6,7 +6,9 @@ import {spawn} from "node:child_process";
 import {createClient} from "@supabase/supabase-js";
 import {synthesizeApprovedScript} from "./tts.js";
 import {renderSegments,muxFinal,writeSubtitles} from "./renderer.js";
-for(const key of ["SUPABASE_URL","SUPABASE_SERVICE_ROLE_KEY","GEMINI_API_KEY","N8N_WEBHOOK_SECRET"])if(!process.env[key])throw new Error("Missing environment variable "+key);
+for(const key of ["SUPABASE_URL","SUPABASE_SERVICE_ROLE_KEY","GEMINI_API_KEY"])if(!process.env[key])throw new Error("Missing environment variable "+key);
+if(!process.env.RENDER_WORKER_SECRET&&!process.env.N8N_WEBHOOK_SECRET)throw new Error("Missing RENDER_WORKER_SECRET (or legacy N8N_WEBHOOK_SECRET).");
+const callbackSecret=process.env.RENDER_WORKER_SECRET||process.env.N8N_WEBHOOK_SECRET;
 const db=createClient(process.env.SUPABASE_URL,process.env.SUPABASE_SERVICE_ROLE_KEY,{auth:{persistSession:false,autoRefreshToken:false}});
 const root=process.cwd(),output=path.resolve(process.env.OUTPUT_DIR||"./output"),temp=path.resolve(process.env.TEMP_DIR||"./temp"),stock=path.resolve(process.env.STOCK_ASSETS_DIR||"./assets/stock"),ffmpeg=process.env.FFMPEG_PATH||"ffmpeg",ffprobe=process.env.FFPROBE_PATH||"ffprobe",python=process.env.PYTHON_PATH||"python",poll=Math.max(2000,Number(process.env.POLL_INTERVAL_MS)||5000);
 let stopping=false,active=false;
@@ -18,7 +20,7 @@ async function transcribe(file){const raw=await exec(python,[path.join(root,"src
 async function update(id,values){const {data,error}=await db.from("video_render_jobs").update({...values,updated_at:new Date().toISOString()}).eq("id",id).eq("claimed_by",workerId).select("id").maybeSingle();if(error)throw error;if(!data)throw new Error("Render job lease was lost before status update.");}
 async function logEvent(job,eventKey,stage,status,message,metadata={}){const {error}=await db.from("workflow_event_logs").insert({owner_id:job.owner_id,idea_id:job.idea_id,workflow:"video_production",event_key:eventKey,stage,status,message,metadata});if(error)console.error("Workflow event log failed:",error.message);}
 async function upload(file,dest){const data=await fs.readFile(file);const {error}=await db.storage.from("generated-videos").upload(dest,data,{contentType:"video/mp4",upsert:true,cacheControl:"3600"});if(error)throw error;}
-async function callback(job,payload){const r=await fetch(job.callbackUrl,{method:"POST",headers:{"content-type":"application/json","x-production-callback-secret":process.env.N8N_WEBHOOK_SECRET},body:JSON.stringify(payload),signal:AbortSignal.timeout(30000)});const d=await r.json().catch(()=>({}));if(!r.ok)throw new Error("Production callback rejected "+r.status+": "+(d.error||d.reason||"unknown"));return d;}
+async function callback(job,payload){const r=await fetch(job.callbackUrl,{method:"POST",headers:{"content-type":"application/json","x-production-callback-secret":callbackSecret},body:JSON.stringify(payload),signal:AbortSignal.timeout(30000)});const d=await r.json().catch(()=>({}));if(!r.ok)throw new Error("Production callback rejected "+r.status+": "+(d.error||d.reason||"unknown"));return d;}
 async function claim(){
  const {data,error}=await db.rpc("claim_video_render_job",{p_worker_id:workerId});
  if(error)throw error;
