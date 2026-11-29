@@ -4,7 +4,7 @@ import {spawn} from "node:child_process";
 import {renderConceptFrames} from "./visual-storyboard.js";
 
 function run(bin,args){return new Promise((resolve,reject)=>{const p=spawn(bin,args,{windowsHide:true});let err="";p.stderr.on("data",d=>err=(err+d.toString()).slice(-5000));p.on("error",reject);p.on("close",c=>c===0?resolve():reject(new Error(`${path.basename(bin)} exited ${c}: ${err}`)));});}
-function capture(bin,args){return new Promise((resolve,reject)=>{const p=spawn(bin,args,{windowsHide:true});let out="",err="";p.stdout.on("data",d=>out+=d);p.stderr.on("data",d=>err+=d);p.on("error",reject);p.on("close",c=>c===0?resolve(out):reject(new Error(err)));}}
+function capture(bin,args){return new Promise((resolve,reject)=>{const p=spawn(bin,args,{windowsHide:true});let out="",err="";p.stdout.on("data",d=>out+=d);p.stderr.on("data",d=>err+=d);p.on("error",reject);p.on("close",c=>c===0?resolve(out):reject(new Error(err)));});}
 async function probe(ffprobe,file){return Number((await capture(ffprobe,["-v","error","-show_entries","format=duration","-of","default=noprint_wrappers=1:nokey=1",file])).trim());}
 function lines(text,max=25){const out=[];let line="";for(const word of String(text??"").split(/\s+/)){if((line+" "+word).trim().length>max&&line){out.push(line);line=word;}else line=(line+" "+word).trim();}if(line)out.push(line);return out.slice(0,6);}
 function srtTime(seconds){const ms=Math.max(0,Math.round(seconds*1000)),h=Math.floor(ms/3600000),m=Math.floor(ms%3600000/60000),s=Math.floor(ms%60000/1000),z=ms%1000;return `${String(h).padStart(2,"0")}:${String(m).padStart(2,"0")}:${String(s).padStart(2,"0")},${String(z).padStart(3,"0")}`;}
