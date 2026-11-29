@@ -44,3 +44,43 @@ The endpoint returns a short-lived access token to the trusted workflow only. Co
 - Instagram publishing requires eligible professional account permissions and supported media; platform publishing may reject videos that do not meet current media requirements.
 - The existing `n8n/platform-publishing.json` workflow still needs to be updated/imported and activated to call the credential broker for each platform. Until that is done, the legacy workflow may still use static n8n environment tokens.
 - A successful OAuth connection does not prove a live post. Test with a private/unlisted YouTube upload and an Instagram test Reel before enabling unattended publishing.
+
+## Final integration updates (2026-11-30)
+
+The publishing workflow now obtains YouTube and Instagram access tokens from the encrypted workspace connection broker. YouTube publishing uses the Google resumable upload endpoint rather than an n8n-managed Google OAuth credential. Instagram container-status polling uses the same workspace token broker as container creation and publishing.
+
+After updating the repository, re-import `n8n/platform-publishing.json` into n8n Cloud, map the webhook header-auth credential, verify the environment variables below, and activate the workflow. A GitHub commit does not update an already imported n8n workflow.
+
+### Workspace analytics and research
+
+Daily trend research and platform analytics sync rotate through active workspaces using `last_trend_research_at` and `last_analytics_sync_at`. The Vercel Hobby cron configuration is daily; it cannot guarantee daily sync for every workspace if the workspace count exceeds the daily batch size. Weekly reports, daily content-intelligence records, Instagram research sources, and YouTube channel analytics now use the selected workspace.
+
+### Additional migrations added
+
+Apply these after the existing migrations in timestamp order:
+
+- `20261130000100_final_operational_hardening.sql`
+- `20261130000200_workspace_report_isolation.sql`
+- `20261130000300_instagram_research_workspace_scope.sql`
+
+Also apply any earlier pending migrations, especially the Phase U/V/W/Y, Phase V analytics, Phase T OAuth, and Phase R/S worker migrations.
+
+### Required external activation
+
+- Vercel: set `CRON_SECRET`, OAuth secrets, token encryption keys, `NEXT_PUBLIC_APP_URL`, `N8N_PUBLISHING_WEBHOOK_URL`, and `N8N_PUBLISHING_CALLBACK_SECRET`.
+- Google Cloud: enable YouTube Data API v3 and YouTube Analytics API; register the exact callback URL and grant upload/read/analytics scopes. Existing connections must reconnect to receive the analytics scope.
+- Meta: complete the Facebook Login for Business configuration, use the matching redirect URL and app permissions, and connect an eligible Instagram professional account.
+- n8n Cloud: re-import and activate the updated publishing workflow, set Supabase URL/service-role key and callback secret, and configure the webhook header credential.
+- Scene worker: deploy the Docker service with the documented Supabase and Gemini environment variables.
+- Supabase: apply migrations and verify RLS/unique constraints before testing.
+
+### Acceptance tests still require live provider accounts
+
+1. Connect one YouTube channel and one eligible Instagram professional account in the same workspace.
+2. Run a daily analytics sync and verify rows in `platform_analytics_daily`.
+3. Run trend research and verify quota reservations and saved opportunity rows.
+4. Queue one scene image and verify the cloud scene worker stores the PNG.
+5. Approve one rendered video, schedule it privately on YouTube and as an Instagram Reel, and verify callback state transitions.
+6. Verify one workspace cannot read another workspace's reports or channel records.
+
+The application repository cannot complete these provider-side steps without access to the owner's Supabase, Vercel, Google, Meta and n8n accounts. Workspace invitation records are schema groundwork; role-aware shared access is not yet enforced across all owner-scoped APIs and must not be treated as production-ready collaboration.
