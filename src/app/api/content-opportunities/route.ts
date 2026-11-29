@@ -83,10 +83,11 @@ export async function PATCH(request:Request){
  if(body.status==="approved"){
    if(existing.status==="approved"||["queued","processing","ready"].includes(String(existing.video_production_status)))
      return NextResponse.json({error:"This idea has already been approved or queued."},{status:409});
-   const webhook=process.env.N8N_VIDEO_PRODUCTION_WEBHOOK_URL;
+   const appUrl=(process.env.NEXT_PUBLIC_APP_URL||"").replace(/\/$/,"");
+   const queueSecret=process.env.N8N_WEBHOOK_SECRET;
    const approvedScript=String(existing.script_package?.voiceover||existing.script_package?.script||"").trim();
    if(!approvedScript)return NextResponse.json({error:"This idea has no approved narration. Regenerate its script package before approval."},{status:422});
-   if(!webhook)return NextResponse.json({error:"Video production is not configured. Add N8N_VIDEO_PRODUCTION_WEBHOOK_URL in Vercel."},{status:503});
+   if(!queueSecret)return NextResponse.json({error:"Video queue authentication is not configured. Add N8N_WEBHOOK_SECRET in Vercel."},{status:503});
    const {createHash}=await import("node:crypto");
    const scriptHash=createHash("sha256").update(approvedScript,"utf8").digest("hex");
    const duration=Math.max(30,Math.min(60,Number(existing.target_duration_seconds)||45));
@@ -111,8 +112,8 @@ export async function PATCH(request:Request){
        outputStoragePath:user.id+"/"+existing.id+"/segments/segment-"+String(index+1).padStart(2,"0")+".mp4"
      };
    });
-   const callbackUrl=(process.env.NEXT_PUBLIC_APP_URL||"").replace(/\/$/,"")+"/api/video-production/complete";
-   if(!process.env.NEXT_PUBLIC_APP_URL)return NextResponse.json({error:"NEXT_PUBLIC_APP_URL is required for the production callback."},{status:503});
+   const callbackUrl=appUrl+"/api/video-production/complete";
+   if(!appUrl)return NextResponse.json({error:"NEXT_PUBLIC_APP_URL is required for the production callback."},{status:503});
    const snapshot={
      status:"approved",
      approved_at:new Date().toISOString(),
@@ -125,9 +126,9 @@ export async function PATCH(request:Request){
    const {data:locked,error:lockError}=await s.from("content_ideas").update(snapshot).eq("id",existing.id).eq("owner_id",user.id).select("*").maybeSingle();
    if(lockError||!locked)return NextResponse.json({error:"Could not freeze the approved script before production.",details:lockError?.message},{status:500});
    try{
-     const response=await fetch(webhook,{
+     const response=await fetch(appUrl+"/api/internal/video-production/queue",{
        method:"POST",
-       headers:{"Content-Type":"application/json",...(process.env.N8N_WEBHOOK_SECRET?{"x-webhook-secret":process.env.N8N_WEBHOOK_SECRET}:{})},
+       headers:{"Content-Type":"application/json","Authorization":"Bearer "+queueSecret},
        body:JSON.stringify({
          event:"content_approved",
          ownerId:user.id,
@@ -167,19 +168,20 @@ export async function PATCH(request:Request){
      });
      if(!response.ok){
        const detail=(await response.text()).slice(0,500);
-       await logWorkflowEvent({ownerId:user.id,ideaId:existing.id,workflow:"video_production",eventKey:"dispatch_failed",stage:"n8n_dispatch",status:"failed",message:"n8n rejected the production request.",metadata:{detail}});
+       await logWorkflowEvent({ownerId:user.id,ideaId:existing.id,workflow:"video_production",eventKey:"dispatch_failed",stage:"render_queue",status:"failed",message:"The render queue rejected the approved video.",metadata:{detail}});
        await s.from("content_ideas").update({video_production_status:"failed",video_verification:{stage:"dispatch_failed",detail}}).eq("id",existing.id).eq("owner_id",user.id);
-       await s.from("app_notifications").insert({owner_id:user.id,notification_type:"video_production_failed",title:"Video production could not start",message:"The approved video could not be queued. Check the n8n production workflow configuration.",resource_type:"content_idea",resource_id:existing.id,metadata:{stage:"dispatch_failed"}});
+       await s.from("app_notifications").insert({owner_id:user.id,notification_type:"video_production_failed",title:"Video production could not start",message:"The approved video could not be added to the render queue. Check the queue configuration and worker.",resource_type:"content_idea",resource_id:existing.id,metadata:{stage:"dispatch_failed"}});
        return NextResponse.json({error:"n8n rejected the production request.",details:detail},{status:502});
      }
-     await logWorkflowEvent({ownerId:user.id,ideaId:existing.id,workflow:"video_production",eventKey:"approval_queued",stage:"approved_and_queued",status:"queued",message:"Owner approved the frozen script; video production was dispatched to n8n.",metadata:{segments:segments.length,scriptHash}});
-     return NextResponse.json({idea:locked,productionDispatch:"queued",segments:segments.length});
+     const queueResult=await response.json();
+     await logWorkflowEvent({ownerId:user.id,ideaId:existing.id,workflow:"video_production",eventKey:"approval_queued",stage:"approved_and_queued",status:"queued",message:"Owner approved the frozen script; a durable render job was added to the Supabase queue.",metadata:{segments:segments.length,scriptHash,jobId:queueResult.jobId??null}});
+     return NextResponse.json({idea:locked,productionDispatch:"queued",segments:segments.length,jobId:queueResult.jobId??null});
    }catch(error){
      const detail=error instanceof Error?error.message:"Production dispatch failed.";
-     await logWorkflowEvent({ownerId:user.id,ideaId:existing.id,workflow:"video_production",eventKey:"dispatch_failed",stage:"n8n_dispatch",status:"failed",message:"Could not dispatch video production.",metadata:{detail}});
+     await logWorkflowEvent({ownerId:user.id,ideaId:existing.id,workflow:"video_production",eventKey:"dispatch_failed",stage:"render_queue",status:"failed",message:"Could not add video to the render queue.",metadata:{detail}});
      await s.from("content_ideas").update({video_production_status:"failed",video_verification:{stage:"dispatch_failed",detail}}).eq("id",existing.id).eq("owner_id",user.id);
      await s.from("app_notifications").insert({owner_id:user.id,notification_type:"video_production_failed",title:"Video production could not start",message:"The approved video could not be queued. Check the n8n production workflow configuration.",resource_type:"content_idea",resource_id:existing.id,metadata:{stage:"dispatch_failed"}});
-     return NextResponse.json({error:"Could not dispatch video production.",details:detail},{status:502});
+     return NextResponse.json({error:"Could not add video to the render queue.",details:detail},{status:502});
    }
  }
  const {data,error}=await s.from("content_ideas").update({status:body.status}).eq("id",body.id).eq("owner_id",user.id).select("*").maybeSingle();
