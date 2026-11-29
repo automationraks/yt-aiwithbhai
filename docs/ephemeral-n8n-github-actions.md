@@ -4,7 +4,7 @@
 
 The publishing workflow runs in a disposable Docker container on a standard GitHub-hosted Ubuntu runner. The container is bound to 127.0.0.1 only; it is not a public n8n server.
 
-Supabase pg_cron calls the Vercel dispatcher every minute. The dispatcher claims platform targets due within two minutes and dispatches one GitHub Actions run per platform. The runner retrieves the target payload from a secret-protected Vercel endpoint, imports and publishes the n8n workflow into temporary SQLite, runs the local webhook, waits for the publishing callbacks, reports completion and deletes the container and database volume.
+Supabase pg_cron calls two Vercel endpoints every minute. One runs the existing daily research API at each owner's configured Asia/Kolkata time, directly without n8n. The other claims platform targets due within two minutes and dispatches one GitHub Actions run per platform. The runner retrieves the target payload from a secret-protected Vercel endpoint, imports and publishes the n8n workflow into temporary SQLite, runs the local webhook, waits for the publishing callbacks, reports completion and deletes the container and database volume.
 
 The existing scheduled-time Wait node is retained. The runner starts approximately two minutes before the target time and remains alive while n8n waits or polls Instagram. It is shut down only after execution completes.
 
@@ -42,7 +42,7 @@ Before applying migration 20261130000600_ephemeral_n8n_publishing.sql, create tw
     select vault.create_secret('https://YOUR-VERCEL-DOMAIN.vercel.app', 'ephemeral_n8n_app_url');
     select vault.create_secret('YOUR_VERCEL_CRON_SECRET', 'ephemeral_n8n_cron_secret');
 
-Then apply the migration. It adds dispatch leases, bounded attempts and atomic claim functions, and schedules a one-minute pg_cron job. The cron function does nothing until both Vault secrets exist. Do not commit secrets.
+Then apply the migration. It adds workspace backfill, dispatch leases, bounded attempts and atomic claim functions, and schedules two one-minute pg_cron jobs: daily research and just-in-time publishing. Both cron functions do nothing until both Vault secrets exist. Do not commit secrets.
 
 ## Operational notes
 
