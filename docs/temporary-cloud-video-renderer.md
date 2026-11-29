@@ -9,7 +9,7 @@ Add these repository Actions secrets before enabling cloud rendering:
 - `SUPABASE_URL`: same project URL as `NEXT_PUBLIC_SUPABASE_URL` in Vercel.
 - `SUPABASE_SERVICE_ROLE_KEY`: same Supabase service-role key used by Vercel server-side routes.
 - `GEMINI_API_KEY`: key used for Gemini TTS.
-- `N8N_WEBHOOK_SECRET`: must exactly match the Vercel Production `N8N_WEBHOOK_SECRET`; it authenticates the existing completion callback.
+- `RENDER_WORKER_SECRET`: must exactly match the Vercel Production `RENDER_WORKER_SECRET`; it authenticates render completion callbacks. Keep this separate from `N8N_WEBHOOK_SECRET`, which remains for internal queue authentication.
 
 Optional Actions variables:
 - `GEMINI_TTS_MODEL` (defaults to `gemini-2.5-flash-preview-tts`)
@@ -20,6 +20,7 @@ Never add these values to repository files or client-side environment variables.
 ## Vercel environment variables
 
 Verify Production has:
+- `RENDER_WORKER_SECRET` (a separate random secret for render callbacks)
 - `CRON_SECRET`
 - `GITHUB_ACTIONS_DISPATCH_TOKEN` with Actions read/write access for this repository
 - `GITHUB_ACTIONS_REPOSITORY=automationraks/yt-aiwithbhai`
