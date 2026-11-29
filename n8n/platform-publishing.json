@@ -200,7 +200,7 @@
         180
       ],
       "parameters": {
-        "url": "={{$json.videoUrl}}",
+        "url": "={{$('Build public video URL').item.json.videoUrl}}",
         "options": {
           "response": {
             "response": {
@@ -209,7 +209,8 @@
             }
           }
         }
-      }
+      },
+      "notes": "Fetch the approved scheduled video URL from the named URL-builder node. The credential broker response replaces the current item JSON, so $json.videoUrl is not available here."
     },
     {
       "id": "ig-create",
