@@ -1,0 +1,32 @@
+name: Video renderer visual tests
+on:
+  pull_request:
+    paths:
+      - "local-worker/**"
+      - ".github/workflows/video-renderer-visual-tests.yml"
+  push:
+    branches: [main]
+    paths:
+      - "local-worker/**"
+      - ".github/workflows/video-renderer-visual-tests.yml"
+permissions:
+  contents: read
+jobs:
+  visual-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: local-worker/package.json
+      - name: Install dependencies
+        working-directory: local-worker
+        run: npm install --no-audit --no-fund
+      - name: Check renderer syntax
+        working-directory: local-worker
+        run: npm run check
+      - name: Render visual storyboard smoke tests
+        working-directory: local-worker
+        run: npm run test:visual
