@@ -31,7 +31,7 @@ Under Settings → Secrets and variables → Actions, add:
 - META_GRAPH_API_VERSION (optional, defaults to v25.0)
 - YOUTUBE_DEFAULT_PRIVACY_STATUS (optional, defaults to public; use private for acceptance testing)
 
-Platform OAuth access tokens continue to be retrieved through the existing encrypted credential broker.
+The private MP4 URL is issued by the protected Vercel signed-video endpoint. The GitHub runner does not receive the Supabase service-role key. Platform OAuth access tokens continue to be retrieved through the existing encrypted credential broker.
 
 ## Supabase setup
 
