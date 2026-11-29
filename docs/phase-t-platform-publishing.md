@@ -84,3 +84,10 @@ Also apply any earlier pending migrations, especially the Phase U/V/W/Y, Phase V
 6. Verify one workspace cannot read another workspace's reports or channel records.
 
 The application repository cannot complete these provider-side steps without access to the owner's Supabase, Vercel, Google, Meta and n8n accounts. Workspace invitation records are schema groundwork; role-aware shared access is not yet enforced across all owner-scoped APIs and must not be treated as production-ready collaboration.
+
+
+## Final worker reliability update
+
+Migration `20261130000400_render_retry_backoff.sql` adds bounded exponential retry scheduling for transient render failures and expired worker leases. The renderer retries up to each job's configured `max_attempts` (default 3), with delays starting at 30 seconds and capped at 6 hours. Exhausted jobs are marked failed and only then send the terminal failure callback. Apply this migration after the Phase Q reliability migration and before deploying the updated renderer.
+
+The worker still requires a continuously running cloud container. The local-worker health endpoint is bound to loopback by default; place it behind a private service/network or configure an authenticated health proxy rather than exposing the worker control surface publicly.
