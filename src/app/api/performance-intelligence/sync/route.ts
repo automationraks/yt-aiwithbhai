@@ -30,7 +30,7 @@ async function refreshYouTube(db:ReturnType<typeof createSupabaseAdminClient>,ro
  await db.from("youtube_connections").update({encrypted_access_token:encryptPlatformToken(data.access_token),token_expires_at:data.expires_in?new Date(Date.now()+num(data.expires_in)*1000).toISOString():null,connection_status:"connected"}).eq("id",row.id);
  return String(data.access_token);
 }
-async function instagramRows(token:string,id:string,start:string,end:string){
+async function instagramRows(token:string,id:string,start:string,end:string):Promise<MetricRow[]>{
  const version=process.env.META_GRAPH_VERSION||"v25.0";
  const url=new URL("https://graph.facebook.com/"+version+"/"+id+"/insights");
  url.search=new URLSearchParams({metric:"views,reach,total_interactions",period:"day",since:start,until:end,access_token:token}).toString();
@@ -51,7 +51,7 @@ async function instagramRows(token:string,id:string,start:string,end:string){
    rows.set(date,row);
   }
  }
- return [...rows.entries()].map(([date,values])=>({day:date,...values}));
+ return [...rows.entries()].map(([date,values])=>({day:date,...values}) as MetricRow);
 }
 export async function POST(req:Request){
  const db=createSupabaseAdminClient();
