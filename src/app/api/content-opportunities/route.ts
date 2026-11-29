@@ -81,9 +81,9 @@ export async function PATCH(request:Request){
  if(readError)return NextResponse.json({error:"Could not load idea.",details:readError.message},{status:500});
  if(!existing)return NextResponse.json({error:"Idea not found."},{status:404});
  if(body.status==="approved"){
-   if(existing.status==="approved"||["queued","processing","ready"].includes(String(existing.video_production_status)))
+   if(["queued","processing","ready"].includes(String(existing.video_production_status)))
      return NextResponse.json({error:"This idea has already been approved or queued."},{status:409});
-   const appUrl=(process.env.NEXT_PUBLIC_APP_URL||"").replace(/\/$/,"");
+   const appUrl=new URL(request.url).origin;
    const queueSecret=process.env.N8N_WEBHOOK_SECRET;
    const approvedScript=String(existing.script_package?.voiceover||existing.script_package?.script||"").trim();
    if(!approvedScript)return NextResponse.json({error:"This idea has no approved narration. Regenerate its script package before approval."},{status:422});
@@ -171,7 +171,7 @@ export async function PATCH(request:Request){
        await logWorkflowEvent({ownerId:user.id,ideaId:existing.id,workflow:"video_production",eventKey:"dispatch_failed",stage:"render_queue",status:"failed",message:"The render queue rejected the approved video.",metadata:{detail}});
        await s.from("content_ideas").update({video_production_status:"failed",video_verification:{stage:"dispatch_failed",detail}}).eq("id",existing.id).eq("owner_id",user.id);
        await s.from("app_notifications").insert({owner_id:user.id,notification_type:"video_production_failed",title:"Video production could not start",message:"The approved video could not be added to the render queue. Check the queue configuration and worker.",resource_type:"content_idea",resource_id:existing.id,metadata:{stage:"dispatch_failed"}});
-       return NextResponse.json({error:"n8n rejected the production request.",details:detail},{status:502});
+       return NextResponse.json({error:"The render queue rejected the approved video.",details:detail},{status:502});
      }
      const queueResult=await response.json();
      await logWorkflowEvent({ownerId:user.id,ideaId:existing.id,workflow:"video_production",eventKey:"approval_queued",stage:"approved_and_queued",status:"queued",message:"Owner approved the frozen script; a durable render job was added to the Supabase queue.",metadata:{segments:segments.length,scriptHash,jobId:queueResult.jobId??null}});

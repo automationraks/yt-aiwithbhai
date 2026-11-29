@@ -31,7 +31,7 @@ export async function POST(request:Request){
  const requestIdea=b.idea;
  const callbackUrl=b.callback.url;
  const storage=b.storage;
- const app=process.env.NEXT_PUBLIC_APP_URL?.replace(/\/$/,"");if(!app||callbackUrl!==app+"/api/video-production/complete")return NextResponse.json({error:"Invalid callback URL"},{status:400});
+ const app=new URL(request.url).origin;if(callbackUrl!==app+"/api/video-production/complete")return NextResponse.json({error:"Invalid callback URL"},{status:400});
  const finalPath=b.ownerId+"/"+requestIdea.id+"/final.mp4";if(storage.bucket!=="generated-videos"||storage.private!==true||storage.finalPath!==finalPath)return NextResponse.json({error:"Invalid private storage destination"},{status:400});
  const hash=createHash("sha256").update(requestIdea.approvedScript,"utf8").digest("hex");if(!eq(hash,requestIdea.approvedScriptHash))return NextResponse.json({error:"Approved script hash mismatch"},{status:409});
  const db=createSupabaseAdminClient();const {data:idea,error}=await db.from("content_ideas").select("id,owner_id,status,approved_script_snapshot,approved_script_hash,video_segments").eq("id",requestIdea.id).eq("owner_id",b.ownerId).maybeSingle();
