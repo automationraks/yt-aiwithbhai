@@ -58,11 +58,15 @@ export async function POST(request: Request) {
       const message = e instanceof Error ? e.message : "GitHub dispatch failed.";
       const exhausted = Number(job.dispatch_attempts) >= 5;
       await db.from("video_render_jobs").update({
+        dispatch_status: exhausted ? "failed" : "queued",
         dispatch_status: exhausted ? "failed" : "pending",
         dispatch_lock_expires_at: null,
         error: message.slice(0, 1200),
         updated_at: new Date().toISOString()
       }).eq("id", job.id).eq("dispatch_status", "dispatching");
+      if (exhausted) {
+        await db.from("content_ideas").update({ video_production_status: "failed", video_verification: { stage: "runner_dispatch_failed", jobId: job.id, detail: message.slice(0, 800) } }).eq("id", job.idea_id).eq("owner_id", job.owner_id);
+      }
       await db.from("workflow_event_logs").insert({
         owner_id: job.owner_id,
         idea_id: job.idea_id,
