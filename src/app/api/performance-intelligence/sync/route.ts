@@ -96,7 +96,8 @@ export async function POST(req:Request){
    if(payload.length){const {error}=await db.from("platform_analytics_daily").upsert(payload,{onConflict:"owner_id,workspace_id,platform,metric_date"});if(error)throw new Error(error.message);}
    results.push({platform:"instagram",rows:payload.length});
   }catch(e){results.push({platform:"instagram",rows:0,error:e instanceof Error?e.message:"Sync failed."});}
- }else results.push({platform:"instagram",rows:0,error:"Instagram is not connected in this workspace."});
- const ok=results.some(x=>x.rows>0);
+ }else results.push({platform:"instagram",rows:0,skipped:true});
+ const connectedResults=results.filter(x=>!x.skipped);
+ const ok=connectedResults.length>0&&connectedResults.every(x=>!x.error);
  return NextResponse.json({ok,workspaceId,period:{start:startDate,end:endDate},results,limitations:["YouTube retention and watch-time metrics depend on Analytics API scope and channel eligibility.","Instagram returns only metrics supported for the connected professional account and granted permissions.","YouTube estimatedRevenue is reported only when the connected channel and OAuth scopes are eligible; it is a channel-level estimate in USD, not a guaranteed payout or video-level attribution. Instagram revenue is not imported by this sync."]},{status:ok?200:502});
 }
