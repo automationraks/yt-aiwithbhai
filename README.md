@@ -487,17 +487,14 @@ Instagram daily insights require an eligible professional account and the Meta p
 - Human approval remains required before publishing. Do not enable unattended public publishing until the account-level tests above pass.
 
 
-### Gemini TTS quota fallback (Azure Speech)
+### Gemini TTS quota fallback (Edge TTS + local Piper)
 
-The ephemeral GitHub Actions renderer uses Gemini TTS first. If Gemini returns a quota, rate-limit or temporary capacity response, it automatically retries the exact frozen approved narration through Azure AI Speech. Both providers return 24 kHz mono PCM so the existing FFmpeg audio pipeline remains unchanged. The worker records which provider generated the narration.
+The ephemeral GitHub Actions renderer uses Gemini TTS first. On quota, rate-limit or temporary capacity errors, it tries:
 
-To enable fallback, create an Azure AI Speech resource and add these **GitHub Actions repository secrets**:
+1. **Edge TTS** — online speech synthesis using the open-source `edge-tts` client. Default voice: `en-IN-PrabhatNeural`. No Azure resource, subscription or API key is needed. This uses Microsoft's online Edge speech service, not the Azure Speech API; availability and access rules can change.
+2. **Piper TTS** — local CPU speech synthesis using the open-source Piper runtime and `en_US-lessac-medium` voice model. The workflow downloads and caches this model, so no external TTS API key is required at render time.
 
-- `AZURE_SPEECH_KEY` — Speech resource key.
-- `AZURE_SPEECH_REGION` — resource region, such as `centralindia` if that is where the resource was created.
+All providers are converted to 24 kHz mono PCM for the existing FFmpeg pipeline. The exact frozen approved narration is passed to the provider without application-side rewriting. The worker records the provider used and fallback reason. If all providers fail, retry scheduling respects Gemini's quota reset delay.
 
-Optional repository variable:
+No Azure Speech resource or Azure secrets are required. Optional GitHub Actions repository variable: `EDGE_TTS_VOICE` (default `en-IN-PrabhatNeural`). The Piper model is configured by the workflow. Review the model card and voice license before commercial use. Edge TTS is an online dependency; Piper is the offline fallback after its model is downloaded.
 
-- `AZURE_SPEECH_VOICE` — defaults to `en-IN-PrabhatNeural`. Use a voice supported by the selected Speech resource and locale.
-
-If the Azure credentials are absent, the worker retains Gemini-only behavior. If both providers fail, retry scheduling honors a provider-supplied retry delay (including Gemini's “retry in …” quota message) rather than immediately consuming the remaining attempts. The retry delay is capped at 24 hours per attempt. Azure usage is billed according to the Speech resource's pricing tier; the free F0 allowance is subject to Microsoft's current eligibility, limits and region availability. Configure a spending alert and test the voice before production.

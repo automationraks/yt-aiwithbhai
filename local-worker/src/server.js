@@ -46,8 +46,8 @@ async function processRenderJob(row){
  const work=path.join(temp,row.id);await fs.mkdir(work,{recursive:true});await fs.mkdir(output,{recursive:true});
  const pcm=path.join(work,"voice.pcm"),wav=path.join(work,"voice.wav"),final=path.join(work,"final.mp4");
  await logEvent(row,"tts_started","narration_synthesis","started","Generating narration from the frozen approved script.");
- const tts=await synthesizeApprovedScript({text:j.approvedScript,apiKey:process.env.GEMINI_API_KEY,model:process.env.GEMINI_TTS_MODEL||"gemini-2.5-flash-preview-tts",voice:process.env.GEMINI_TTS_VOICE||"Kore",language:process.env.GEMINI_TTS_LANGUAGE||"en-IN",azureApiKey:process.env.AZURE_SPEECH_KEY,azureRegion:process.env.AZURE_SPEECH_REGION,azureVoice:process.env.AZURE_SPEECH_VOICE||"en-IN-PrabhatNeural"});
- await logEvent(row,"tts_completed","narration_synthesis","completed",tts.provider==="azure"?"Approved narration generated using Azure Speech fallback.":"Approved narration audio generated using Gemini TTS.",{provider:tts.provider,mimeType:tts.mimeType,fallbackReason:tts.fallbackReason||null});
+ const tts=await synthesizeApprovedScript({text:j.approvedScript,apiKey:process.env.GEMINI_API_KEY,model:process.env.GEMINI_TTS_MODEL||"gemini-2.5-flash-preview-tts",voice:process.env.GEMINI_TTS_VOICE||"Kore",language:process.env.GEMINI_TTS_LANGUAGE||"en-IN",python:process.env.PYTHON_PATH||"python",edgeVoice:process.env.EDGE_TTS_VOICE||"en-IN-PrabhatNeural",piperModel:process.env.PIPER_MODEL_PATH||"./models/piper/en_US-lessac-medium.onnx"});
+ await logEvent(row,"tts_completed","narration_synthesis","completed",tts.provider==="gemini"?"Approved narration generated using Gemini TTS.":`Approved narration generated using ${tts.provider} fallback.`,{provider:tts.provider,mimeType:tts.mimeType,fallbackReason:tts.fallbackReason||null});
  await fs.writeFile(pcm,tts.audio);await pcmToWav(pcm,wav,tts.mimeType);
  const audioSeconds=await probe(wav),target=Number(j.targetDurationSeconds)||audioSeconds;
  const ratio=audioSeconds/target;
