@@ -9,7 +9,7 @@ export const dynamic="force-dynamic";
 export const maxDuration=60;
 const day=(d:Date)=>d.toISOString().slice(0,10);
 const num=(v:unknown)=>{const n=Number(v??0);return Number.isFinite(n)?n:0;};
-type MetricRow={day:string;[key:string]:string|number};
+type MetricRow={day:string;views?:number;reach?:number;total_interactions?:number;[key:string]:string|number|undefined};
 async function youtubeRows(token:string,start:string,end:string):Promise<MetricRow[]>{
  const url=new URL("https://youtubeanalytics.googleapis.com/v2/reports");
  url.search=new URLSearchParams({ids:"channel==MINE",startDate:start,endDate:end,metrics:"views,estimatedMinutesWatched,averageViewDuration,averageViewPercentage,likes,comments,shares,subscribersGained",dimensions:"day",sort:"day"}).toString();
