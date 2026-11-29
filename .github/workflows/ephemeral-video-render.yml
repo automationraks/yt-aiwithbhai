@@ -19,15 +19,14 @@ jobs:
       SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
       SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
       GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
-      AZURE_SPEECH_KEY: ${{ secrets.AZURE_SPEECH_KEY }}
-      AZURE_SPEECH_REGION: ${{ secrets.AZURE_SPEECH_REGION }}
       RENDER_WORKER_SECRET: ${{ secrets.RENDER_WORKER_SECRET }}
       RENDER_JOB_ID: ${{ inputs.job_id }}
       WORKER_ID: github-${{ github.run_id }}-${{ github.run_attempt }}
       GEMINI_TTS_MODEL: ${{ vars.GEMINI_TTS_MODEL || 'gemini-2.5-flash-preview-tts' }}
       GEMINI_TTS_VOICE: ${{ vars.GEMINI_TTS_VOICE || 'Kore' }}
       GEMINI_TTS_LANGUAGE: en-IN
-      AZURE_SPEECH_VOICE: ${{ vars.AZURE_SPEECH_VOICE || 'en-IN-PrabhatNeural' }}
+      EDGE_TTS_VOICE: ${{ vars.EDGE_TTS_VOICE || 'en-IN-PrabhatNeural' }}
+      PIPER_MODEL_PATH: ./models/piper/en_US-lessac-medium.onnx
       WHISPER_MODEL: small.en
       HF_HOME: ${{ github.workspace }}/.cache/huggingface
       FFMPEG_PATH: ffmpeg
@@ -59,14 +58,19 @@ jobs:
       - name: Cache Whisper model
         uses: actions/cache@v4
         with:
-          path: ${{ github.workspace }}/.cache/huggingface
-          key: whisper-small-en-${{ runner.os }}-v1
+          path: |
+            ${{ github.workspace }}/.cache/huggingface
+            ${{ github.workspace }}/local-worker/models/piper
+          key: render-models-${{ runner.os }}-v2
       - name: Install renderer dependencies
         working-directory: local-worker
         run: |
           npm install --no-audit --no-fund
           python -m pip install --upgrade pip
           pip install -r requirements.txt
+      - name: Download local Piper fallback voice
+        working-directory: local-worker
+        run: python -m piper.download_voices en_US-lessac-medium --data-dir ./models/piper
       - name: Validate runtime and renderer
         working-directory: local-worker
         run: |
