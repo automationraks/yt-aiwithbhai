@@ -28,7 +28,7 @@ async function refreshYouTube(db:ReturnType<typeof createSupabaseAdminClient>,ro
  const response=await fetch("https://oauth2.googleapis.com/token",{method:"POST",headers:{"content-type":"application/x-www-form-urlencoded"},body:new URLSearchParams({client_id:clientId,client_secret:clientSecret,refresh_token:refresh,grant_type:"refresh_token"}),cache:"no-store",signal:AbortSignal.timeout(15000)});
  const data=await response.json();
  if(!response.ok||!data.access_token)throw new Error(data.error_description||"YouTube token refresh failed.");
- await db.from("youtube_connections").update({encrypted_access_token:encryptPlatformToken(data.access_token),token_expires_at:data.expires_in?new Date(Date.now()+num(data.expires_in)*1000).toISOString():null,connection_status:"connected"}).eq("id",row.id);
+ const {error:updateError}=await db.from("youtube_connections").update({encrypted_access_token:encryptPlatformToken(data.access_token),token_expires_at:data.expires_in?new Date(Date.now()+num(data.expires_in)*1000).toISOString():null,connection_status:"connected"}).eq("id",row.id);\n if(updateError)throw new Error("Token refreshed but could not persist it: "+updateError.message);
  return String(data.access_token);
 }
 async function instagramRows(token:string,id:string,start:string,end:string):Promise<MetricRow[]>{
