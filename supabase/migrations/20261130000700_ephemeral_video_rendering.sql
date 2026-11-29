@@ -1,5 +1,7 @@
 -- Temporary GitHub Actions renderer: dispatch leases, recovery and targeted atomic claims.
 alter table public.video_render_jobs
+  add column if not exists next_attempt_at timestamptz,
+  add column if not exists last_failed_at timestamptz,
   add column if not exists dispatch_status text not null default 'pending',
   add column if not exists dispatch_attempts integer not null default 0,
   add column if not exists dispatch_lock_expires_at timestamptz,
@@ -21,7 +23,7 @@ begin
   update public.video_render_jobs
      set status = case when attempts >= max_attempts then 'failed' else 'queued' end,
          dispatch_status = case when attempts >= max_attempts then 'failed' else 'pending' end,
-         error = coalesce(error, 'Render runner lease expired; job recovered.'),
+         error = case when attempts >= max_attempts then 'Render runner lease expired after maximum attempts.' else coalesce(error, 'Render runner lease expired; job recovered.') end,
          claimed_by = null,
          lease_expires_at = null,
          dispatch_lock_expires_at = null,
@@ -32,6 +34,14 @@ begin
    where status = 'processing'
      and lease_expires_at is not null
      and lease_expires_at < now();
+
+  update public.content_ideas i
+     set video_production_status = case when j.status = 'failed' then 'failed' else 'queued' end,
+         video_verification = jsonb_build_object('stage', case when j.status = 'failed' then 'runner_lease_exhausted' else 'runner_lease_recovered' end, 'jobId', j.id, 'detail', j.error)
+    from public.video_render_jobs j
+   where j.idea_id = i.id
+     and j.status in ('queued','failed')
+     and j.error in ('Render runner lease expired; job recovered.', 'Render runner lease expired after maximum attempts.');
 
   -- Recover a dispatched workflow that never claimed its job.
   update public.video_render_jobs
