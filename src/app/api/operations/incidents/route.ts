@@ -12,7 +12,7 @@ export async function POST(req:NextRequest){const db=await createSupabaseServerC
    const {data:job,error}=await db.from("video_render_jobs").select("id,status,attempts,max_attempts").eq("id",incident.job_id).eq("owner_id",user.id).maybeSingle();
    if(error)return NextResponse.json({error:error.message},{status:500});if(!job||job.status!=="failed")return NextResponse.json({error:"Render job is not in failed state; active or queued jobs are never retried."},{status:409});
    if(Number(job.attempts??0)>=Number(job.max_attempts??3))return NextResponse.json({error:"Render job has exhausted its retry limit."},{status:409});
-   const {error:updateError}=await db.from("video_render_jobs").update({status:"queued",error:null,claimed_by:null,lease_expires_at:null,updated_at:new Date().toISOString()}).eq("id",job.id).eq("status","failed");
+   const {error:updateError}=await db.from("video_render_jobs").update({status:"queued",dispatch_status:"pending",dispatch_attempts:0,dispatch_lock_expires_at:null,runner_run_id:null,next_attempt_at:null,error:null,claimed_by:null,lease_expires_at:null,updated_at:new Date().toISOString()}).eq("id",job.id).eq("status","failed");
    if(updateError)return NextResponse.json({error:updateError.message},{status:500});
   }else if(incident.workflow==="scene_asset_generation"){
    const {data:job,error}=await db.from("scene_asset_jobs").select("id,status,attempts,max_attempts").eq("id",incident.job_id).eq("owner_id",user.id).eq("workspace_id",ws.id).maybeSingle();
