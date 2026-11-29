@@ -24,6 +24,11 @@ async function claim(){
  if(error)throw error;
  return Array.isArray(data)?(data[0]??null):(data??null);
 }
+async function claimById(jobId){
+ const {data,error}=await db.rpc("claim_video_render_job_by_id",{p_job_id:jobId,p_worker_id:workerId});
+ if(error)throw error;
+ return Array.isArray(data)?(data[0]??null):(data??null);
+}
 async function heartbeat(jobId){
  const {data,error}=await db.rpc("heartbeat_video_render_job",{p_job_id:jobId,p_worker_id:workerId});
  if(error)throw error;
@@ -31,8 +36,8 @@ async function heartbeat(jobId){
 }
 async function processRenderJob(row){
  const j=row.payload,crypto=await import("node:crypto");
- await logEvent(row,"worker_started","worker_started","processing","Local renderer claimed the approved video job.",{jobId:row.id,attempt:row.attempts});
- const {error:ideaStatusError}=await db.from("content_ideas").update({video_production_status:"processing",video_verification:{stage:"local_rendering",jobId:row.id}}).eq("id",row.idea_id).eq("owner_id",row.owner_id);
+ await logEvent(row,"worker_started","worker_started","processing","Cloud render worker claimed the approved video job.",{jobId:row.id,attempt:row.attempts});
+ const {error:ideaStatusError}=await db.from("content_ideas").update({video_production_status:"processing",video_verification:{stage:"cloud_rendering",jobId:row.id}}).eq("id",row.idea_id).eq("owner_id",row.owner_id);
  if(ideaStatusError)throw ideaStatusError;if(!j||!j.approvedScript||!Array.isArray(j.segments)||!j.callbackUrl)throw new Error("Queue payload incomplete.");
  const hash=crypto.createHash("sha256").update(j.approvedScript,"utf8").digest("hex");if(hash!==row.script_hash||hash!==j.scriptHash)throw new Error("Approved script SHA-256 mismatch.");
  if(j.segments.some((s,i)=>s.sequence!==i+1||!s.outputStoragePath))throw new Error("Segments are missing or out of order.");
@@ -68,12 +73,41 @@ async function processRenderJob(row){
  const asr=await transcribe(final),results=[];for(let i=0;i<rendered.clips.length;i++){await upload(rendered.clips[i],segments[i].outputStoragePath);results.push({sequence:segments[i].sequence,storagePath:segments[i].outputStoragePath,status:"completed"});}
  await upload(final,j.storage.finalPath);
  const checked=await callback(j,{ownerId:j.ownerId,ideaId:j.ideaId,status:"completed",finalStoragePath:j.storage.finalPath,scriptHash:hash,transcript:asr.text,durationSeconds:duration,segmentResults:results});
- await update(row.id,{status:"completed",completed_at:new Date().toISOString(),error:null,result:{callbackStatus:checked.status,durationSeconds:duration,transcriptMatchesApprovedScript:checked.transcriptMatchesApprovedScript}});
+ await update(row.id,{status:"completed",dispatch_status:"completed",dispatch_lock_expires_at:null,claimed_by:null,lease_expires_at:null,completed_at:new Date().toISOString(),error:null,result:{callbackStatus:checked.status,durationSeconds:duration,transcriptMatchesApprovedScript:checked.transcriptMatchesApprovedScript}});
  await logEvent(row,"worker_completed","worker_completed",checked.status==="ready"?"completed":"review_required",checked.status==="ready"?"Local video production and transcript verification completed.":"Video rendered but needs transcript review.",{durationSeconds:duration,transcriptMatchesApprovedScript:checked.transcriptMatchesApprovedScript});
  await fs.rm(work,{recursive:true,force:true});console.log("Completed job "+row.id+"; verification="+checked.status);
 }
 async function loop(){while(!stopping){try{const row=await claim();if(!row){await new Promise(r=>setTimeout(r,poll));continue;}active=true;const heartbeatTimer=setInterval(()=>{void heartbeat(row.id).catch(e=>console.error("Heartbeat failed for "+row.id+":",e));},30000);try{await processRenderJob(row);}catch(e){const message=e instanceof Error?e.message:"Local render failed";const attempts=Number(row.attempts)||1;const maxAttempts=Number(row.max_attempts)||3;const retryable=attempts<maxAttempts;const delayMs=Math.min(6*60*60*1000,30000*Math.pow(2,Math.max(0,attempts-1)));const retryAt=new Date(Date.now()+delayMs).toISOString();console.error("Job "+row.id+" failed (attempt "+attempts+"/"+maxAttempts+"):",message);await logEvent(row,retryable?"worker_retry_scheduled":"worker_failed","worker_failed",retryable?"retry_scheduled":"failed",retryable?"Render failed; retry scheduled with exponential backoff.":"Render failed after maximum attempts.",{error:message.slice(0,1000),attempts,maxAttempts,retryAt:retryable?retryAt:null});await update(row.id,{status:retryable?"queued":"failed",error:message.slice(0,1500),last_failed_at:new Date().toISOString(),next_attempt_at:retryable?retryAt:null,completed_at:retryable?null:new Date().toISOString(),claimed_by:null,lease_expires_at:null}).catch(console.error);if(!retryable&&row.payload?.callbackUrl)await callback(row.payload,{ownerId:row.payload.ownerId,ideaId:row.payload.ideaId,status:"failed",error:message.slice(0,800)}).catch(console.error);}finally{clearInterval(heartbeatTimer);active=false;}}catch(e){console.error("Worker loop error:",e);await new Promise(r=>setTimeout(r,poll));}}}
-const server=(await import("node:http")).createServer((req,res)=>{if(req.method==="GET"&&req.url==="/health"){res.writeHead(200,{"content-type":"application/json"});res.end(JSON.stringify({ok:true,worker:"AIWithBh@i renderer",workerId,active,pollIntervalMs:poll}));return;}res.writeHead(404);res.end();});
-const port=Number(process.env.PORT)||8787;server.listen(port,"127.0.0.1",()=>console.log("Renderer health endpoint http://127.0.0.1:"+port+"/health; outbound Supabase polling active."));
-process.on("SIGINT",()=>{stopping=true;server.close();});process.on("SIGTERM",()=>{stopping=true;server.close();});
-await loop();
+async function runOneJob(jobId){
+ if(!/^[0-9a-f-]{36}$/i.test(jobId))throw new Error("RENDER_JOB_ID must be a UUID.");
+ const row=await claimById(jobId);
+ if(!row)throw new Error("Render job is not queued for this runner, is already claimed, or its dispatch lease expired.");
+ active=true;
+ const heartbeatTimer=setInterval(()=>{void heartbeat(row.id).catch(e=>console.error("Heartbeat failed:",e));},30000);
+ try{
+  await processRenderJob(row);
+ }catch(e){
+  const message=e instanceof Error?e.message:"Cloud render failed";
+  const attempts=Number(row.attempts)||1,maxAttempts=Number(row.max_attempts)||3,retryable=attempts<maxAttempts;
+  const delayMs=Math.min(6*60*60*1000,30000*Math.pow(2,Math.max(0,attempts-1)));
+  const retryAt=new Date(Date.now()+delayMs).toISOString();
+  console.error("Cloud render job "+row.id+" failed ("+attempts+"/"+maxAttempts+"):",message);
+  await logEvent(row,retryable?"worker_retry_scheduled":"worker_failed","worker_failed",retryable?"retry_scheduled":"failed",retryable?"Render failed; retry scheduled with exponential backoff.":"Render failed after maximum attempts.",{error:message.slice(0,1000),attempts,maxAttempts,retryAt:retryable?retryAt:null});
+  await update(row.id,{status:retryable?"queued":"failed",dispatch_status:retryable?"pending":"failed",dispatch_lock_expires_at:null,error:message.slice(0,1500),last_failed_at:new Date().toISOString(),next_attempt_at:retryable?retryAt:null,completed_at:retryable?null:new Date().toISOString(),claimed_by:null,lease_expires_at:null});
+  if(!retryable&&row.payload?.callbackUrl)await callback(row.payload,{ownerId:row.payload.ownerId,ideaId:row.payload.ideaId,status:"failed",error:message.slice(0,800)}).catch(err=>console.error("Failure callback failed:",err));
+  throw e;
+ }finally{
+  clearInterval(heartbeatTimer);active=false;
+  await fs.rm(path.join(temp,jobId),{recursive:true,force:true}).catch(()=>{});
+ }
+}
+if(process.env.RENDER_JOB_ID){
+ await runOneJob(process.env.RENDER_JOB_ID);
+}else{
+ const server=(await import("node:http")).createServer((req,res)=>{if(req.method==="GET"&&req.url==="/health"){res.writeHead(200,{"content-type":"application/json"});res.end(JSON.stringify({ok:true,worker:"AIWithBh@i renderer",workerId,active,pollIntervalMs:poll}));return;}res.writeHead(404);res.end();});
+ const port=Number(process.env.PORT)||8787;
+ server.listen(port,"127.0.0.1",()=>console.log("Renderer health endpoint http://127.0.0.1:"+port+"/health; outbound Supabase polling active."));
+ process.on("SIGINT",()=>{stopping=true;server.close();});
+ process.on("SIGTERM",()=>{stopping=true;server.close();});
+ await loop();
+}
