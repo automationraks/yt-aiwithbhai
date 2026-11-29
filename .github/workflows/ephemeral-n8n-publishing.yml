@@ -1,0 +1,79 @@
+name: Ephemeral n8n publishing runner
+on:
+  workflow_dispatch:
+    inputs:
+      target_id:
+        description: Supabase publishing target ID
+        required: true
+        type: string
+permissions:
+  contents: read
+concurrency:
+  group: ephemeral-n8n-publish-${{ inputs.target_id }}
+  cancel-in-progress: false
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: Create one-run encryption key
+        run: echo "N8N_ENCRYPTION_KEY=$(openssl rand -hex 32)" >> "$GITHUB_ENV"
+      - name: Retrieve one target payload
+        env:
+          APP_URL: ${{ secrets.NEXT_PUBLIC_APP_URL }}
+          RUNNER_SECRET: ${{ secrets.N8N_RUNNER_SECRET }}
+          TARGET_ID: ${{ inputs.target_id }}
+          RUN_ID: ${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          jq -n --arg targetId "$TARGET_ID" --arg runId "$RUN_ID" '{targetId:$targetId,runId:$runId}' > "$RUNNER_TEMP/request.json"
+          curl --fail-with-body --silent --show-error --max-time 30 -X POST "$APP_URL/api/internal/ephemeral-n8n/publishing-payload" -H "Content-Type: application/json" -H "x-ephemeral-runner-secret: $RUNNER_SECRET" --data-binary @"$RUNNER_TEMP/request.json" -o "$RUNNER_TEMP/payload.json"
+      - name: Remove remote credentials and wait for workflow completion
+        run: |
+          set -euo pipefail
+          jq '.id="ephemeralpublish" | .nodes |= map(if .type=="n8n-nodes-base.webhook" then .parameters |= (del(.authentication) | .responseMode="lastNode") elif .type=="n8n-nodes-base.httpRequest" then .parameters |= del(.authentication,.genericAuthType) else . end)' n8n/platform-publishing.json > "$RUNNER_TEMP/platform-publishing.json"
+      - name: Import and publish isolated workflow
+        env:
+          N8N_IMAGE: n8nio/n8n:2.0.3
+        run: |
+          set -euo pipefail
+          docker volume create ephemeral-n8n-data >/dev/null
+          docker run --rm -v ephemeral-n8n-data:/home/node/.n8n -v "$RUNNER_TEMP/platform-publishing.json:/tmp/workflow.json:ro" -e N8N_ENCRYPTION_KEY="$N8N_ENCRYPTION_KEY" "$N8N_IMAGE" import:workflow --input=/tmp/workflow.json
+          docker run --rm -v ephemeral-n8n-data:/home/node/.n8n -e N8N_ENCRYPTION_KEY="$N8N_ENCRYPTION_KEY" "$N8N_IMAGE" publish:workflow --id=ephemeralpublish
+      - name: Run temporary n8n
+        id: publish
+        env:
+          N8N_IMAGE: n8nio/n8n:2.0.3
+          APP_URL: ${{ secrets.NEXT_PUBLIC_APP_URL }}
+          RUNNER_SECRET: ${{ secrets.N8N_RUNNER_SECRET }}
+          CALLBACK_SECRET: ${{ secrets.N8N_PUBLISHING_CALLBACK_SECRET }}
+          META_GRAPH_API_VERSION: ${{ secrets.META_GRAPH_API_VERSION }}
+          YOUTUBE_DEFAULT_PRIVACY_STATUS: ${{ secrets.YOUTUBE_DEFAULT_PRIVACY_STATUS }}
+        run: |
+          set -euo pipefail
+          docker run -d --name ephemeral-n8n --publish 127.0.0.1:5678:5678 -v ephemeral-n8n-data:/home/node/.n8n             -e N8N_ENCRYPTION_KEY="$N8N_ENCRYPTION_KEY" -e N8N_HOST=0.0.0.0 -e N8N_PORT=5678 -e N8N_PROTOCOL=http             -e WEBHOOK_URL=http://127.0.0.1:5678/ -e N8N_SECURE_COOKIE=false -e N8N_DIAGNOSTICS_ENABLED=false             -e N8N_PERSONALIZATION_ENABLED=false -e N8N_TEMPLATES_ENABLED=false -e N8N_BLOCK_ENV_ACCESS_IN_NODE=false             -e N8N_RUNNERS_ENABLED=true -e N8N_RUNNERS_MODE=internal             -e NEXT_PUBLIC_APP_URL="$APP_URL" -e N8N_RUNNER_SECRET="$RUNNER_SECRET" -e N8N_PUBLISHING_CALLBACK_SECRET="$CALLBACK_SECRET"             -e META_GRAPH_API_VERSION="${META_GRAPH_API_VERSION:-v25.0}"             -e YOUTUBE_DEFAULT_PRIVACY_STATUS="${YOUTUBE_DEFAULT_PRIVACY_STATUS:-public}" "$N8N_IMAGE"
+          ready=false
+          for attempt in $(seq 1 40); do if curl --fail --silent http://127.0.0.1:5678/healthz >/dev/null; then ready=true;break;fi;sleep 2;done
+          [ "$ready" = true ]
+          curl --fail-with-body --silent --show-error --max-time 2400 -H "Content-Type: application/json" --data-binary @"$RUNNER_TEMP/payload.json" http://127.0.0.1:5678/webhook/aiwithbhai-publishing -o "$RUNNER_TEMP/result.json"
+      - name: Report runner completion
+        if: always()
+        continue-on-error: true
+        env:
+          APP_URL: ${{ secrets.NEXT_PUBLIC_APP_URL }}
+          RUNNER_SECRET: ${{ secrets.N8N_RUNNER_SECRET }}
+          TARGET_ID: ${{ inputs.target_id }}
+          RUN_ID: ${{ github.run_id }}
+          OUTCOME: ${{ steps.publish.outcome }}
+        run: |
+          set -euo pipefail
+          [ -n "$APP_URL" ] && [ -n "$RUNNER_SECRET" ] || exit 0
+          SUCCESS=false; [ "$OUTCOME" = "success" ] && SUCCESS=true
+          jq -n --arg targetId "$TARGET_ID" --arg runId "$RUN_ID" --argjson success "$SUCCESS" --arg error "Runner outcome: $OUTCOME" '{targetId:$targetId,runId:$runId,success:$success,error:$error}' > "$RUNNER_TEMP/completion.json"
+          curl --silent --show-error --max-time 20 -X POST "$APP_URL/api/internal/ephemeral-n8n/runner-complete" -H "Content-Type: application/json" -H "x-ephemeral-runner-secret: $RUNNER_SECRET" --data-binary @"$RUNNER_TEMP/completion.json" >/dev/null
+      - name: Remove temporary n8n and database
+        if: always()
+        run: |
+          docker rm -f ephemeral-n8n >/dev/null 2>&1 || true
+          docker volume rm ephemeral-n8n-data >/dev/null 2>&1 || true
