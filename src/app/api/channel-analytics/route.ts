@@ -9,13 +9,15 @@ export const dynamic = "force-dynamic";
 type YouTubeVideo = { id: string; title: string; publishedAt: string; thumbnail: string | null; views: number; likes: number; comments: number; url: string };
 type InstagramMedia = { id: string; caption: string; media_type: string; permalink: string; timestamp: string; like_count?: number; comments_count?: number; view_count?: number };
 
-async function getYouTube() {
+async function getYouTube(db: Awaited<ReturnType<typeof createSupabaseServerClient>>, ownerId: string, workspaceId: string) {
   const key = process.env.YOUTUBE_API_KEY;
   if (!key) return { connected: false, error: "YOUTUBE_API_KEY is not configured." };
   const base = "https://www.googleapis.com/youtube/v3/";
   const channelUrl = new URL(base + "channels");
+  const {data:connection,error:connectionError}=await db!.from("youtube_connections").select("channel_id").eq("owner_id",ownerId).eq("workspace_id",workspaceId).maybeSingle();
+  if(connectionError)throw new Error("Could not load the selected workspace YouTube connection: "+connectionError.message);
   const channelHandle = (process.env.YOUTUBE_CHANNEL_HANDLE || "AiWithBhai-ytb").replace(/^@/, "").trim();
-  channelUrl.search = new URLSearchParams({ part: "snippet,statistics,contentDetails", forHandle: channelHandle, key }).toString();
+  channelUrl.search = new URLSearchParams({ part: "snippet,statistics,contentDetails", ...(connection?.channel_id?{id:connection.channel_id}:{forHandle:channelHandle}), key }).toString();
   const channelResponse = await fetch(channelUrl, { cache: "no-store", signal: AbortSignal.timeout(15000) });
   const channelData = await channelResponse.json();
   if (!channelResponse.ok) throw new Error(channelData.error?.message || "YouTube channel lookup failed.");
@@ -114,7 +116,7 @@ export async function GET() {
   const { data: { user }, error } = await db.auth.getUser();
   if (error || !user) return NextResponse.json({ error: "Unauthorized." }, { status: 401 });
   const workspace = await getActiveWorkspace(db, user.id);
-  const results = await Promise.allSettled([getYouTube(), workspace ? getInstagram(db, user.id, workspace.id) : Promise.resolve({ connected: false, error: "Select an active workspace to load Instagram analytics." })]);
+  const results = await Promise.allSettled([workspace ? getYouTube(db, user.id, workspace.id) : Promise.resolve({ connected: false, error: "Select an active workspace to load YouTube analytics." }), workspace ? getInstagram(db, user.id, workspace.id) : Promise.resolve({ connected: false, error: "Select an active workspace to load Instagram analytics." })]);
   const youtube = results[0].status === "fulfilled" ? results[0].value : { connected: false, error: results[0].reason instanceof Error ? results[0].reason.message : "YouTube analytics unavailable." };
   const instagram = results[1].status === "fulfilled" ? results[1].value : { connected: false, error: results[1].reason instanceof Error ? results[1].reason.message : "Instagram analytics unavailable." };
   const localDate = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
