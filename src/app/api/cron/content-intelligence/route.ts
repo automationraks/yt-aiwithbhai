@@ -8,7 +8,8 @@ export async function GET(req:NextRequest){
  const db=createSupabaseAdminClient(),today=new Intl.DateTimeFormat("en-CA",{timeZone:"Asia/Kolkata",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date());
  const {data:workspaces,error:userError}=await db.from("channel_workspaces").select("id,owner_id").eq("is_active",true).order("created_at",{ascending:true}).limit(50);if(userError)return NextResponse.json({error:userError.message},{status:500});
  const generated:string[]=[],skipped:string[]=[],failed:Array<{ownerId:string;error:string}>=[];
- for(const user of users??[]){
+ for(const workspace of workspaces??[]){
+  const user={id:workspace.owner_id};
   try{
    const {data:controls}=await db.from("operations_controls").select("enabled").eq("owner_id",user.id).eq("control_key","research_automation").maybeSingle();
    if(controls?.enabled===false){skipped.push(user.id);continue;}
@@ -28,7 +29,7 @@ export async function GET(req:NextRequest){
    const report={owner_id:user.id,workspace_id:workspace.id,report_date:today,summary:"Daily scan analysed "+samples.length+" saved public items from "+(channels.data??[]).length+" qualified channels. "+recent+" sampled items have dates within the last 30 days. This is a limited saved sample, not market-wide trend data.",trending_topics:topics,content_gaps:gaps,recommendations,source_counts:{youtube:samples.filter(x=>x.platform==="youtube").length,instagram:samples.filter(x=>x.platform==="instagram").length,qualifiedChannels:(channels.data??[]).length,recent30Days:recent},generated_at:new Date().toISOString()};
    const {error:saveError}=await db.from("content_intelligence_reports").upsert(report,{onConflict:"owner_id,workspace_id,report_date"});if(saveError)throw saveError;
    await logWorkflowEvent({ownerId:user.id,workflow:"idea_generation",eventKey:"content_intelligence_daily",stage:"daily_research",status:"completed",message:"Daily content intelligence scan completed.",metadata:{sources:report.source_counts,topicCount:topics.length}});
-   generated.push(user.id);
+   generated.push(workspace.id);
   }catch(e){const message=e instanceof Error?e.message:"Daily intelligence scan failed.";failed.push({ownerId:user.id,error:message});await logWorkflowEvent({ownerId:user.id,workflow:"idea_generation",eventKey:"content_intelligence_daily_failed",stage:"daily_research",status:"failed",message,metadata:{}});}
  }
  return NextResponse.json({ok:failed.length===0,date:today,workspaces:workspaces?.length??0,generated:generated.length,skipped:skipped.length,failed});
