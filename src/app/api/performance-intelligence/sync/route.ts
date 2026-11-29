@@ -9,7 +9,7 @@ export const dynamic="force-dynamic";
 export const maxDuration=60;
 const day=(d:Date)=>d.toISOString().slice(0,10);
 const num=(v:unknown)=>{const n=Number(v??0);return Number.isFinite(n)?n:0;};
-type MetricRow={day:string;views?:number;reach?:number;total_interactions?:number;[key:string]:string|number|undefined};
+type MetricRow={day:string;views?:number;reach?:number;total_interactions?:number;[key:string]:string|number|undefined};\ntype SyncResult={platform:string;rows:number;error?:string;skipped?:boolean};
 async function youtubeRows(token:string,start:string,end:string):Promise<MetricRow[]>{
  const url=new URL("https://youtubeanalytics.googleapis.com/v2/reports");
  url.search=new URLSearchParams({ids:"channel==MINE",startDate:start,endDate:end,metrics:"views,estimatedMinutesWatched,averageViewDuration,averageViewPercentage,likes,comments,shares,subscribersGained,estimatedRevenue",dimensions:"day",sort:"day"}).toString();
@@ -74,7 +74,7 @@ export async function POST(req:Request){
  if(!workspace)return NextResponse.json({error:"Workspace not found."},{status:404});
  const end=new Date(Date.now()-86400000),start=new Date(end.getTime()-27*86400000);
  const startDate=day(start),endDate=day(end);
- const results:{platform:string;rows:number;error?:string}[]=[];
+ const results:SyncResult[]=[];
  const {data:yt}=await db.from("youtube_connections").select("*").eq("owner_id",ownerId).eq("workspace_id",workspaceId).maybeSingle();
  if(yt){
   try{
@@ -85,13 +85,13 @@ export async function POST(req:Request){
    if(payload.length){const {error}=await db.from("platform_analytics_daily").upsert(payload,{onConflict:"owner_id,workspace_id,platform,metric_date"});if(error)throw new Error(error.message);}
    results.push({platform:"youtube",rows:payload.length});
   }catch(e){results.push({platform:"youtube",rows:0,error:e instanceof Error?e.message:"Sync failed."});}
- }else results.push({platform:"youtube",rows:0,error:"YouTube is not connected in this workspace."});
+ }else results.push({platform:"youtube",rows:0,skipped:true});
  const {data:ig}=await db.from("instagram_connections").select("*").eq("owner_id",ownerId).eq("workspace_id",workspaceId).maybeSingle();
  if(ig){
   try{
    const token=decryptToken(ig.encrypted_page_access_token);
    const rows=await instagramRows(token,ig.instagram_user_id,startDate,endDate);
-   const payload=rows.map(r=>({owner_id:ownerId,workspace_id:workspaceId,platform:"instagram",metric_date:r.day,views:num(r.views),reach:num(r.reach),likes:num(r.total_interactions),source:"instagram_graph_insights",raw_metrics:r,synced_at:new Date().toISOString()}));
+   const payload=rows.map(r=>({owner_id:ownerId,workspace_id:workspaceId,platform:"instagram",metric_date:r.day,views:num(r.views),reach:num(r.reach),total_interactions:num(r.total_interactions),source:"instagram_graph_insights",raw_metrics:r,synced_at:new Date().toISOString()}));
    if(payload.length){const {error}=await db.from("platform_analytics_daily").upsert(payload,{onConflict:"owner_id,workspace_id,platform,metric_date"});if(error)throw new Error(error.message);}
    results.push({platform:"instagram",rows:payload.length});
   }catch(e){results.push({platform:"instagram",rows:0,error:e instanceof Error?e.message:"Sync failed."});}
