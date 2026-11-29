@@ -50,8 +50,24 @@ async function processRenderJob(row){
  await logEvent(row,"tts_completed","narration_synthesis","completed","Approved narration audio generated.",{mimeType:tts.mimeType});
  await fs.writeFile(pcm,tts.audio);await pcmToWav(pcm,wav,tts.mimeType);
  const audioSeconds=await probe(wav),target=Number(j.targetDurationSeconds)||audioSeconds;
- if(audioSeconds<30||audioSeconds>60)throw new Error("Gemini TTS duration outside required 30–60 second range: "+audioSeconds.toFixed(1));
- const ratio=audioSeconds/target;if(ratio<0.82||ratio>1.2)throw new Error("Narration duration differs too much from approved target. Adjust script duration and approve again.");
+ const ratio=audioSeconds/target;
+ const minAllowedSeconds=target*0.82,maxAllowedSeconds=target*1.2;
+ await logEvent(row,"tts_duration_measured","narration_validation","measured","Measured generated narration duration against the approved target.",{
+  actualAudioSeconds:Number(audioSeconds.toFixed(2)),
+  targetDurationSeconds:Number(target.toFixed(2)),
+  durationRatio:Number(ratio.toFixed(4)),
+  minimumAllowedSeconds:Number(minAllowedSeconds.toFixed(2)),
+  maximumAllowedSeconds:Number(maxAllowedSeconds.toFixed(2)),
+  absoluteMinimumSeconds:30,
+  absoluteMaximumSeconds:60
+ });
+ if(audioSeconds<30||audioSeconds>60)throw new Error(
+  "Gemini TTS duration outside required 30–60 second range: actual="+audioSeconds.toFixed(2)+"s, target="+target.toFixed(2)+"s."
+ );
+ if(!Number.isFinite(target)||target<=0)throw new Error("Invalid approved target duration: "+String(j.targetDurationSeconds));
+ if(ratio<0.82||ratio>1.2)throw new Error(
+  "Narration duration mismatch: actual="+audioSeconds.toFixed(2)+"s, target="+target.toFixed(2)+"s, ratio="+ratio.toFixed(4)+", allowed="+minAllowedSeconds.toFixed(2)+"–"+maxAllowedSeconds.toFixed(2)+"s (0.82–1.20x)."
+ );
  const adjusted=path.join(work,"voice-adjusted.wav");await exec(ffmpeg,["-i",wav,"-filter:a",`atempo=${(audioSeconds/target).toFixed(4)}`,"-ac","1","-ar","24000","-y",adjusted]);
  const segments=j.segments.map(s=>({...s,durationSeconds:Number(s.durationSeconds)})),planTotal=segments.reduce((n,s)=>n+s.durationSeconds,0);
  if(target<30||target>60||Math.abs(planTotal-target)>1.5)throw new Error("Segment timeline must total 30–60 seconds and match the target duration.");
