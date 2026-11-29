@@ -19,6 +19,10 @@
     {
       "path": "/api/cron/automation-recovery",
       "schedule": "*/15 * * * *"
+    },
+    {
+      "path": "/api/cron/platform-analytics-sync",
+      "schedule": "15 1 * * *"
     }
   ]
 }
