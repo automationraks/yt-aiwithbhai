@@ -19,7 +19,7 @@ jobs:
       SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
       SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
       GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
-      N8N_WEBHOOK_SECRET: ${{ secrets.N8N_WEBHOOK_SECRET }}
+      RENDER_WORKER_SECRET: ${{ secrets.RENDER_WORKER_SECRET }}
       RENDER_JOB_ID: ${{ inputs.job_id }}
       WORKER_ID: github-${{ github.run_id }}-${{ github.run_attempt }}
       GEMINI_TTS_MODEL: ${{ vars.GEMINI_TTS_MODEL || 'gemini-2.5-flash-preview-tts' }}
