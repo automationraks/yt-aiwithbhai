@@ -43,7 +43,7 @@ async function validateImage({image,narration,prompt,sequence}){
   ]}
  ],max_tokens:180,temperature:0});
  const text=responseText(result);
- const match=text.match(/\\{[\\s\\S]*\\}/);
+ const match=text.match(/\{[\s\S]*\}/);
  if(!match)throw new Error("Scene visual validator returned an unreadable response: "+text.slice(0,300));
  let verdict;
  try{verdict=JSON.parse(match[0]);}catch{throw new Error("Scene visual validator returned invalid JSON.");}
