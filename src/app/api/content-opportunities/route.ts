@@ -114,7 +114,7 @@ Do not generate a storyboard or visual prompts in this step. The approved narrat
    const voiceover=String(rawPkg.voiceover??rawPkg.script??"").trim();
    if(voiceover.length<80)return NextResponse.json({error:"AI returned an incomplete narration. No changes were saved."},{status:502});
    const duration=Math.max(30,Math.min(60,Math.round(Number(rawPkg.estimatedDurationSeconds)||Number(idea.target_duration_seconds)||42)));
-   const words=voiceover.split(/\\s+/).filter(Boolean);const count=Math.ceil(duration/3);
+   const words=voiceover.split(/\s+/).filter(Boolean);const count=Math.ceil(duration/3);
    const storyboardInputs=Array.from({length:count},(_,i)=>{
     const startSeconds=i*3,endSeconds=Math.min(duration,(i+1)*3);
     const from=Math.floor(i*words.length/count),to=Math.floor((i+1)*words.length/count);
