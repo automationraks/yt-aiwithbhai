@@ -114,7 +114,7 @@ export async function PATCH(request:Request){
   try{
    const system=`You are the senior editorial strategist, technical fact-checker, short-form documentary writer and visual director for AIWithBh@i. Audience: software engineers, architects and IT professionals. Return JSON only: {title,hook,outline:string[],topic,scriptPackage:{complexity:"simple|medium|complex",estimatedDurationSeconds:number,script:string,voiceover:string,scenes:[{startSeconds:number,endSeconds:number,narration:string,visualPrompt:string,visualType:string,cameraMotion:string,onScreenText:string,audioDirection:string,transition:string}],instagramCaption:string,hashtags:string[],youtubeTitle:string,youtubeDescription:string,videoStyle:string}}.
 CONTENT REGENERATION: Create a genuinely new, improved editorial treatment of the same underlying topic. Do not merely paraphrase the old script. Keep the topic and any useful source evidence, but improve the angle, hook, clarity, technical depth, narrative progression, practical example, payoff and CTA. Do not invent facts, metrics, customer stories or source claims. If the source material does not substantiate a claim, qualify it or omit it. Write natural Indian English for a 30-60 second vertical short. Use one coherent narration with a strong first 2-second hook, a concrete real-world scenario, clear explanation of how the system works, one meaningful trade-off or insight, and a memorable takeaway.
-VISUAL STORYBOARD: The screen must tell the same story as the voiceover, not display a fixed diagram. Divide the narration into consecutive scenes of exactly 7 seconds except the final remainder. Cover the entire duration without gaps or overlaps. Scene narration must be a contiguous excerpt from the voiceover in chronological order. Every visualPrompt must be standalone and describe the actual subject, setting, action, composition, camera angle, lighting, props or UI, and focal point. Consecutive scenes must visibly change subject/composition. Mix cinematic real-world environments, close-ups, people operating systems, realistic software interfaces, terminal/code, datacenters, dashboards, animated data, comparisons and diagrams only when a diagram is the clearest explanation. Maximum one flowchart/architecture diagram unless absolutely necessary. Avoid generic AI backgrounds, repeated cards, static slides, illegible UI, text baked into images and repeated camera moves. Use varied cameraMotion, readable short onScreenText, purposeful transitions and subtle sound design. Premium technology documentary, crisp vertical 9:16 visuals.
+VISUAL STORYBOARD: The screen must tell the same story as the voiceover, not display a fixed diagram. Divide the narration into consecutive scenes of exactly 3 seconds except the final remainder. Cover the entire duration without gaps or overlaps. Scene narration must be a contiguous excerpt from the voiceover in chronological order. Every visualPrompt must be standalone and describe the actual subject, setting, action, composition, camera angle, lighting, props or UI, and focal point. Consecutive scenes must visibly change subject/composition. Mix cinematic real-world environments, close-ups, people operating systems, realistic software interfaces, terminal/code, datacenters, dashboards, animated data, comparisons and diagrams only when a diagram is the clearest explanation. Maximum one flowchart/architecture diagram unless absolutely necessary. Avoid generic AI backgrounds, repeated cards, static slides, illegible UI, text baked into images and repeated camera moves. Use varied cameraMotion, readable short onScreenText, purposeful transitions and subtle sound design. Premium technology documentary, crisp vertical 9:16 visuals.
 Return complete publishing copy and scene directions. Voiceover and script must contain the same spoken narration.`;
    const generated=await generateResearchJson(system,JSON.stringify({brand:"AIWithBh@i",title:idea.title,hook:idea.hook,topic:idea.topic,outline:idea.outline,industry:idea.industry,problem:idea.problem,architectureAngle:idea.architecture_angle,sourceReferences:idea.source_references,existingScriptPackage:idea.script_package,ownerInstructions:comments,optionalOwnerEditedNarration:typeof body.editedNarration==="string"?body.editedNarration.slice(0,5000):""}));
    const pkg=generated.data as Record<string,unknown>;const rawPkg=(pkg.scriptPackage&&typeof pkg.scriptPackage==="object"?pkg.scriptPackage:{}) as Record<string,unknown>;
@@ -125,7 +125,7 @@ Return complete publishing copy and scene directions. Voiceover and script must 
    const rawScenes=Array.isArray(rawPkg.scenes)?rawPkg.scenes as Array<Record<string,unknown>>:[];
    if(rawScenes.length<count)return NextResponse.json({error:"AI returned too few visual scenes. No changes were saved."},{status:502});
    const scenes=Array.from({length:count},(_,i)=>{
-    const startSeconds=i*7,endSeconds=Math.min(duration,(i+1)*7),src=rawScenes[i]??{};
+    const startSeconds=i*3,endSeconds=Math.min(duration,(i+1)*3),src=rawScenes[i]??{};
     const from=Math.floor(i*words.length/count),to=Math.floor((i+1)*words.length/count);
     return {startSeconds,endSeconds,narration:words.slice(from,to).join(" "),visualPrompt:String(src.visualPrompt??""),visualType:String(src.visualType??"cinematic"),cameraMotion:String(src.cameraMotion??""),onScreenText:String(src.onScreenText??""),audioDirection:String(src.audioDirection??""),transition:String(src.transition??"cut")};
    });
@@ -180,11 +180,11 @@ Return complete publishing copy and scene directions. Voiceover and script must 
    const scriptHash=createHash("sha256").update(approvedScript,"utf8").digest("hex");
    const duration=Math.max(30,Math.min(60,Number(existing.target_duration_seconds)||45));
    const words=approvedScript.split(/\s+/).filter(Boolean);
-   const segmentCount=Math.ceil(duration/7);
+   const segmentCount=Math.ceil(duration/3);
    const scenes=Array.isArray(existing.script_package?.scenes)?existing.script_package.scenes:[];
    const segments=Array.from({length:segmentCount},(_,index)=>{
-     const startSeconds=index*7;
-     const endSeconds=Math.min(duration,(index+1)*7);
+     const startSeconds=index*3;
+     const endSeconds=Math.min(duration,(index+1)*3);
      const from=Math.floor(index*words.length/segmentCount);
      const to=Math.floor((index+1)*words.length/segmentCount);
      const scene=scenes.find((item:{startSeconds?:number;endSeconds?:number})=>Number(item.endSeconds)>startSeconds&&Number(item.startSeconds)<endSeconds);
