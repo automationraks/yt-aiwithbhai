@@ -9,7 +9,7 @@ type OpportunityVideoRef={videoId:string;title:string;description:string;publish
 type OpportunityInstagramRef={mediaId:string;username:string;title:string;caption:string;url:string;publishedAt:string|null;mediaType:string|null;productType:string|null;likes:number|null;comments:number|null;platform:"instagram"};
 
 function narrationWords(value:string){
- return String(value??"").normalize("NFKC").toLocaleLowerCase().replace(/[^\\p{L}\\p{N}]+/gu," ").trim().split(/\\s+/).filter(Boolean);
+ return String(value??"").normalize("NFKC").toLocaleLowerCase().replace(/[^\p{L}\p{N}]+/gu," ").trim().split(/\s+/).filter(Boolean);
 }
 async function createNarrationStoryboard(args:{title:string;topic:string;narration:string;duration:number;task:string}){
  const count=Math.ceil(args.duration/3);
