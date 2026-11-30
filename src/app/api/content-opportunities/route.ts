@@ -74,7 +74,7 @@ export async function POST(){
    const fallbackDuration=complexity==="complex"?55:complexity==="medium"?45:35;
    const requestedDuration=Number(pkg.estimatedDurationSeconds);
    const duration=Number.isFinite(requestedDuration)?Math.max(30,Math.min(60,Math.round(requestedDuration))):Math.max(30,Math.min(60,fallbackDuration));
-   const voiceover=String(pkg.voiceover??pkg.script??"");const narrationWords=voiceover.split(/\s+/).filter(Boolean);
+   const voiceover=String(pkg.voiceover??pkg.script??"");
    const scenes: Array<Record<string,unknown>>=[];const scriptPackage={complexity,estimatedDurationSeconds:duration,script:String(pkg.script??""),voiceover,scenes,instagramCaption:String(pkg.instagramCaption??""),hashtags:Array.isArray(pkg.hashtags)?pkg.hashtags.filter((x):x is string=>typeof x==="string").slice(0,15):[],youtubeTitle:String(pkg.youtubeTitle??title),youtubeDescription:String(pkg.youtubeDescription??""),videoStyle:String(pkg.videoStyle??"Vertical 9:16, clean technical motion graphics, readable subtitles, crisp HD visuals")};
    return {owner_id:user.id,channel_workspace_id:ws.id,title,hook:String(item.hook??"").slice(0,700),outline:Array.isArray(item.outline)?item.outline.slice(0,12):[],format:"short",language:"en-IN",topic:String(item.topic??item.industry??"AI system design").slice(0,180),opportunity_score:Math.max(0,Math.min(100,Number(item.opportunityScore)||0)),source_video_ids:sourceIds,source_references:references,idea_key:key,status:"idea",script_package:scriptPackage,target_duration_seconds:duration,video_production_status:"not_started"};
  }).filter(x=>x.title&&(x.source_video_ids.length>0||x.source_references.some(ref=>ref.platform==="instagram"))&&x.idea_key&&x.script_package.script.trim().length>0);
