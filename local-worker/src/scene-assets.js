@@ -1,4 +1,4 @@
-import path from "node:path";
+import sharp from "sharp";
 
 const IMAGE_MODEL="@cf/black-forest-labs/flux-1-schnell";
 const VISION_MODEL="@cf/meta/llama-4-scout-17b-16e-instruct";
@@ -33,7 +33,7 @@ async function validateImage({image,narration,prompt,sequence}){
   {role:"system",content:"You are a strict visual quality inspector for documentary video scenes. Compare the actual image with the exact narration and intended visual. Return JSON only: {\"relevant\":boolean,\"score\":number,\"reason\":string}. Score 0-100. Reject generic technology backgrounds, unrelated subjects, unreadable UI, diagrams that do not depict the narration, and images that merely share a broad topic."},
   {role:"user",content:[
    {type:"text",text:`Scene ${sequence}. Exact narration: ${narration}. Intended visual: ${prompt}. Does the image visibly depict the specific people, objects, setting or action required by this narration? Return relevant=true only if strongly aligned. Minimum passing score: 72.`},
-   {type:"image_url",image_url:{url:`data:image/png;base64,${base64}`}}
+   {type:"image_url",image_url:{url:`data:image/jpeg;base64,${base64}`}}
   ]}
  ],max_tokens:180,temperature:0});
  const text=responseText(result);
@@ -49,7 +49,8 @@ async function generateValidatedScene({prompt,negativePrompt,narration,sequence}
  for(let attempt=1;attempt<=2;attempt++){
   try{
    const result=await runModel(IMAGE_MODEL,{prompt:`${prompt}. Vertical documentary composition, photorealistic, cinematic natural lighting, clear single focal subject, detailed real-world environment, no text, no logos, no watermark. Avoid generic abstract AI imagery. Exclude: ${negativePrompt||"generic abstract technology, random flowchart, unrelated people, text, logo, watermark"}.`,steps:4});
-   const image=decodeImage(result);
+   const rawImage=decodeImage(result);
+   const image=await sharp(rawImage).resize(1024,1792,{fit:"cover",position:"attention"}).jpeg({quality:90,mozjpeg:true}).toBuffer();
    const validation=await validateImage({image,narration,prompt,sequence});
    return {image,validation,attempt};
   }catch(error){lastError=error;}
