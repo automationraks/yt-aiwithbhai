@@ -170,5 +170,5 @@ export async function POST(request: Request) {
     resource_type: "content_idea", resource_id: body.ideaId,
     metadata: { status: nextStatus, transcriptMatchesApprovedScript: matches, transcriptSimilarity: transcriptCheck.similarity, transcriptWordErrorRate: transcriptCheck.wordErrorRate }
   });
-  return NextResponse.json({ ok: true, status: nextStatus, transcriptMatchesApprovedScript: matches });
+  return NextResponse.json({ ok: true, status: nextStatus, transcriptMatchesApprovedScript: matches, transcriptSimilarity: transcriptCheck.similarity, transcriptWordErrorRate: transcriptCheck.wordErrorRate });
 }
