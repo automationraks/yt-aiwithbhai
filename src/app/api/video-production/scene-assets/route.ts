@@ -60,7 +60,7 @@ export async function POST(request: Request) {
   return {
    owner_id: user.id, workspace_id: ws.id, idea_id: idea.id, sequence: input.sequence,
    prompt: String(scene.visualPrompt).slice(0, 4000), negative_prompt: String(scene.negativePrompt ?? "generic abstract technology, unrelated objects, random flowchart, text, logos, watermark").slice(0, 1500),
-   provider: "cloudflare-workers-ai", status: "queued",
+   provider: "cloudflare-workers-ai", status: "queued", attempts: 0, max_attempts: 3, asset_storage_path: null, asset_url: null, error_message: null, claimed_by: null, lease_expires_at: null,
    metadata: { narration: input.narration, startSeconds: input.startSeconds, endSeconds: input.endSeconds, cameraMotion: scene.cameraMotion, overlayText: scene.overlayText ?? null, storyboardProvider: generated.provider, storyboardModel: generated.model, approvedScriptHash: idea.approved_script_hash }
   };
  });
