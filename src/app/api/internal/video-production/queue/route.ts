@@ -25,7 +25,7 @@ const isValidQueueRequest=(value:QueueRequest):value is ValidQueueRequest =>
  typeof value.storage.private==="boolean" &&
  typeof value.storage.finalPath==="string";
 export async function POST(request:Request){
- const secret=process.env.N8N_WEBHOOK_SECRET;if(!secret||!eq(request.headers.get("authorization")??"","Bearer "+secret))return NextResponse.json({error:"Unauthorized"},{status:401});
+ const secret=process.env.RENDER_WORKER_SECRET||process.env.N8N_WEBHOOK_SECRET;if(!secret||!eq(request.headers.get("authorization")??"","Bearer "+secret))return NextResponse.json({error:"Unauthorized"},{status:401});
  let b:QueueRequest;try{b=await request.json() as QueueRequest;}catch{return NextResponse.json({error:"Invalid JSON"},{status:400});}
  if(!isValidQueueRequest(b))return NextResponse.json({error:"Invalid approved-video event"},{status:400});
  const requestIdea=b.idea;
