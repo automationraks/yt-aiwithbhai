@@ -129,7 +129,8 @@ export async function POST(request: Request) {
 
   await logWorkflowEvent({ownerId:body.ownerId,ideaId:body.ideaId,workflow:"video_production",eventKey:"segments_uploaded",stage:"segments_uploaded",status:"completed",message:"All ordered video segments and final MP4 were uploaded; transcript verification started.",metadata:{segmentCount:receivedSegments.length,durationSeconds:Number(body.durationSeconds)||null}});
   const transcript = body.transcript;
-  const transcriptCheck = compareTranscript(approvedScript, transcript);\n  const matches = transcriptCheck.passed;
+  const transcriptCheck = compareTranscript(approvedScript, transcript);
+  const matches = transcriptCheck.passed;
   const { data: bucketFile } = await supabase.storage.from("generated-videos").list(
     body.ownerId + "/" + body.ideaId, { search: "final.mp4", limit: 10 }
   );
