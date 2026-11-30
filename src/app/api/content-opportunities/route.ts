@@ -14,31 +14,92 @@ function narrationWords(value:string){
 async function createNarrationStoryboard(args:{title:string;topic:string;narration:string;duration:number;task:string}){
  const count=Math.ceil(args.duration/3);
  const slots=Array.from({length:count},(_,i)=>({sequence:i+1,startSeconds:i*3,endSeconds:Math.min(args.duration,(i+1)*3)}));
- const generated=await generateResearchJson(
-  "You are a precision documentary storyboard editor. The approved narration is immutable. Return valid JSON only.",
-  JSON.stringify({task:"split_frozen_narration_into_semantic_visual_scenes",title:args.title,topic:args.topic,durationSeconds:args.duration,sceneSlots:slots,approvedNarration:args.narration,instructions:[
-   "Create exactly one scene for each supplied 3-second time slot.",
-   "Split narration at natural sentence, clause or idea boundaries; never split mid-phrase just to equalize word counts.",
-   "Each scene narration must be a contiguous, verbatim excerpt from the approved narration. Do not paraphrase, reorder, omit, repeat or add words.",
-   "Joining all scene narration excerpts in sequence must reproduce the entire approved narration exactly and in order.",
-   "Keep each excerpt short enough to be spoken naturally within its 3-second slot. If it cannot fit, fail rather than rewrite it.",
-   "For each scene add visualPrompt, visualType, cameraMotion, onScreenText, audioDirection and transition.",
-   "The visualPrompt must depict the specific objects, people, place, action or system described by that exact excerpt, not just the broad topic.",
-   "Vary real-world settings, shot sizes and camera angles between adjacent scenes. Use photorealistic vertical 9:16 documentary visuals. Diagrams and UI only when the narration specifically calls for them. No text baked into images, logos or watermarks."
-  ]}),
-  {task:args.task}
- );
- const raw=(generated.data as {scenes?:Array<Record<string,unknown>>}).scenes;
- if(!Array.isArray(raw)||raw.length!==count)throw new Error("Storyboard must contain exactly "+count+" scenes.");
- const scenes=raw.map((scene,i)=>{
-  const slot=slots[i],narration=String(scene.narration??"").trim();
-  if(Number(scene.sequence)!==slot.sequence||Number(scene.startSeconds)!==slot.startSeconds||Number(scene.endSeconds)!==slot.endSeconds||!narration||!String(scene.visualPrompt??"").trim()||!String(scene.cameraMotion??"").trim())throw new Error("Storyboard scene "+(i+1)+" has invalid timing, narration or visual direction.");
-  return {...slot,narration,visualPrompt:String(scene.visualPrompt),visualType:String(scene.visualType??"cinematic"),cameraMotion:String(scene.cameraMotion),onScreenText:String(scene.onScreenText??""),audioDirection:String(scene.audioDirection??""),transition:String(scene.transition??"cut")};
+ const tokens=String(args.narration??"").trim().split(/\s+/).filter(Boolean);
+ if(!tokens.length)throw new Error("Approved narration is empty.");
+ if(tokens.length<count)throw new Error("Approved narration is too short to create "+count+" distinct scenes.");
+ // Deterministically split the frozen narration into contiguous word ranges.
+ // Prefer sentence/clause punctuation near each target boundary, while never
+ // dropping, rewriting, repeating or reordering any token.
+ const boundaries=[0];
+ for(let scene=1;scene<count;scene++){
+  const ideal=Math.round(scene*tokens.length/count);
+  const min=boundaries[scene-1]+1;
+  const max=tokens.length-(count-scene);
+  const low=Math.max(min,ideal-4),high=Math.min(max,ideal+4);
+  let chosen=Math.max(min,Math.min(max,ideal)),best=Number.POSITIVE_INFINITY;
+  for(let candidate=low;candidate<=high;candidate++){
+   const previous=tokens[candidate-1]??"";
+   const punctuation=/[.!?;:,]["')\]]*$/.test(previous);
+   const score=Math.abs(candidate-ideal)+(punctuation?-2:0);
+   if(score<best){best=score;chosen=candidate;}
+  }
+  boundaries.push(chosen);
+ }
+ boundaries.push(tokens.length);
+ const baseScenes=slots.map((slot,index)=>({
+  ...slot,
+  narration:tokens.slice(boundaries[index],boundaries[index+1]).join(" "),
+ }));
+ const fallbackVisual=(scene:{sequence:number;narration:string})=>
+  "Create a specific photorealistic vertical 9:16 documentary shot that visibly illustrates this exact narration: \""+
+  scene.narration+"\". Topic context: "+args.topic+
+  ". Show concrete people, objects, locations, screens or actions implied by the narration; choose a distinct, literal visual rather than an abstract technology background. Premium natural lighting, clear focal subject, no baked-in text, no logos, no watermark.";
+ let visualRows:Array<Record<string,unknown>>=[];
+ let storyboardProvider="deterministic-script-aligned";
+ let storyboardModel="visual-direction-fallback";
+ let storyboardUsage={inputTokens:0,outputTokens:0,totalTokens:0,estimatedCostUsd:0,costIsEstimate:true,durationMs:0};
+ let fallbackUsed=true;
+ try{
+  const generated=await generateResearchJson(
+   "You are a documentary visual director. The narration excerpts and scene count are fixed. Return valid JSON only.",
+   JSON.stringify({
+    task:"write_visual_directions_for_fixed_narration_scenes",
+    title:args.title,topic:args.topic,durationSeconds:args.duration,
+    scenes:baseScenes,
+    instructions:[
+     "Return exactly one visual direction object per supplied scene, preserving each sequence number.",
+     "Do not return, rewrite or modify narration, timestamps or scene count.",
+     "For each scene provide sequence, visualPrompt, visualType, cameraMotion, onScreenText, audioDirection and transition.",
+     "The visualPrompt must depict the exact meaning and concrete details of that scene's narration excerpt, not merely the broad topic.",
+     "Use varied real-world settings, subjects, shot sizes and camera angles between adjacent scenes. Use diagrams or UI only when the narration calls for them.",
+     "Photorealistic vertical 9:16 documentary style. No generic abstract backgrounds, baked-in text, logos or watermarks."
+    ]
+   }),
+   {task:args.task}
+  );
+  const data=generated.data as {scenes?:Array<Record<string,unknown>>};
+  const rows=Array.isArray(data.scenes)?data.scenes:[];
+  const bySequence=new Map<number,Record<string,unknown>>();
+  for(const row of rows){
+   const sequence=Number(row.sequence);
+   if(Number.isInteger(sequence)&&sequence>=1&&sequence<=count&&!bySequence.has(sequence)&&String(row.visualPrompt??"").trim())bySequence.set(sequence,row);
+  }
+  visualRows=baseScenes.map(scene=>bySequence.get(scene.sequence)??{});
+  storyboardProvider=generated.provider;
+  storyboardModel=generated.model;
+  storyboardUsage=generated.usage;
+  fallbackUsed=generated.fallbackUsed||visualRows.some(row=>!String(row.visualPrompt??"").trim());
+ }catch{
+  // Visual generation failures must not alter or invalidate the approved script.
+  visualRows=baseScenes.map(()=>({}));
+ }
+ const scenes=baseScenes.map((scene,index)=>{
+  const visual=visualRows[index]??{};
+  const visualPrompt=String(visual.visualPrompt??"").trim()||fallbackVisual(scene);
+  return {
+   ...scene,
+   visualPrompt,
+   visualType:String(visual.visualType??"cinematic"),
+   cameraMotion:String(visual.cameraMotion??(index%2===0?"slow push-in":"gentle lateral tracking shot")),
+   onScreenText:String(visual.onScreenText??""),
+   audioDirection:String(visual.audioDirection??""),
+   transition:String(visual.transition??"cut")
+  };
  });
  const expected=narrationWords(args.narration),actual=narrationWords(scenes.map(scene=>scene.narration).join(" "));
- if(expected.length!==actual.length||expected.some((word,i)=>word!==actual[i]))throw new Error("Storyboard narration excerpts must cover the approved script exactly once, in the original order.");
- if(scenes.some(scene=>narrationWords(scene.narration).length>16))throw new Error("A storyboard scene contains too much narration for its 3-second slot.");
- return {scenes,provider:generated.provider,model:generated.model,usage:generated.usage,fallbackUsed:generated.fallbackUsed};
+ if(scenes.length!==count||expected.length!==actual.length||expected.some((word,index)=>word!==actual[index]))
+  throw new Error("Internal storyboard validation failed: narration coverage or scene count is invalid.");
+ return {scenes,provider:storyboardProvider,model:storyboardModel,usage:storyboardUsage,fallbackUsed};
 }
 
 const system = `You are a senior short-form documentary director, technical storyteller and visual production designer for AIWithBh@i. Audience: software engineers, architects and IT professionals. Focus on practical AI system design, LLM architecture, RAG, agents, model serving, production reliability, security, evaluation and enterprise use cases across retail, healthcare, airlines, banking, finance and logistics. Return JSON only: {ideas:[{title,hook,industry,topic,format,language,audience,problem,architectureAngle,outline:[...],differentiation,whyNow,opportunityScore,sourceVideoIds:[...],sourceInstagramIds:[...],scriptPackage:{complexity,estimatedDurationSeconds,script,voiceover,instagramCaption,hashtags,youtubeTitle,youtubeDescription,videoStyle}}]}. Generate 6-10 original ideas, each citing at least one supplied YouTube video or Instagram post when relevant. Use only supplied IDs and never invent reference links or facts. Do not copy competitor titles. Prefer case-study-first scenario explainers with specific business context, real consequences, trade-offs and a clear payoff. Avoid generic news and shallow listicles.
