@@ -50,10 +50,10 @@ export async function POST(request: Request) {
  const rows = result.scenes.map((s, i) => ({
   owner_id: user.id, workspace_id: ws.id, idea_id: idea.id, sequence: Number(s.sequence) || i + 1,
   prompt: String(s.visualPrompt ?? "").slice(0, 4000), negative_prompt: String(s.negativePrompt ?? "").slice(0, 1500),
-  provider: "pending", status: "queued", metadata: { cameraMotion: s.cameraMotion ?? null, overlayText: s.overlayText ?? null, aiProvider: generated.provider, aiModel: generated.model, approvedScriptHash: idea.approved_script_hash }
+  provider: "pending", status: "queued", metadata: { narration: String((scenes[Number(s.sequence) - 1] as Record<string, unknown> | undefined)?.narration ?? ""), startSeconds: Number((scenes[Number(s.sequence) - 1] as Record<string, unknown> | undefined)?.startSeconds ?? 0), endSeconds: Number((scenes[Number(s.sequence) - 1] as Record<string, unknown> | undefined)?.endSeconds ?? 0), cameraMotion: s.cameraMotion ?? null, overlayText: s.overlayText ?? null, aiProvider: generated.provider, aiModel: generated.model, approvedScriptHash: idea.approved_script_hash }
  }));
  if (rows.some(x => !x.prompt)) return NextResponse.json({ error: "AI returned an empty visual prompt." }, { status: 502 });
  const { data, error: saveError } = await db.from("scene_asset_jobs").upsert(rows, { onConflict: "owner_id,idea_id,sequence" }).select("*");
  if (saveError) return NextResponse.json({ error: "Could not queue scene asset jobs.", details: saveError.message }, { status: 500 });
- return NextResponse.json({ jobs: data ?? [], queued: rows.length, providerStatus: "prompt_jobs_queued_external_image_worker_required", aiProvider: generated.provider });
+ return NextResponse.json({ jobs: data ?? [], queued: rows.length, providerStatus: "queued_for_automated_cloudflare_workers_ai_generation", aiProvider: generated.provider });
 }
