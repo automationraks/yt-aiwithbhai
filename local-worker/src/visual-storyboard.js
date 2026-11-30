@@ -76,6 +76,8 @@ export async function renderConceptFrames({job,segment,workDir,index,duration,ba
  const detail=clean(segment.narration||"").slice(0,110);
  const prompt=clean(segment.visualPrompt||"").slice(0,260);
  const count=Math.max(1,Math.ceil(duration*fps));
+ const background=backgroundPath?await fs.readFile(backgroundPath):null;
+ const backgroundMarkup=background?'<image href="data:image/png;base64,'+background.toString("base64")+'" x="0" y="0" width="1080" height="1920" preserveAspectRatio="xMidYMid slice"/><rect width="1080" height="1920" fill="#07111f" opacity=".38"/>':'<rect width="1080" height="1920" fill="url(#bg)"/>';
  for(let frame=0;frame<count;frame++){
   const p=frame/Math.max(1,count-1);
   const body=sceneBody(kind,p,headline,detail);\n  const background=backgroundPath?await fs.readFile(backgroundPath):null;\n  const backgroundMarkup=background?`<image href="data:image/png;base64,${background.toString("base64")}" x="0" y="0" width="1080" height="1920" preserveAspectRatio="xMidYMid slice"/><rect width="1080" height="1920" fill="#07111f" opacity=".38"/>`:`<rect width="1080" height="1920" fill="url(#bg)"/>`;
