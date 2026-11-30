@@ -64,8 +64,9 @@ export async function POST(request: Request) {
    metadata: { narration: input.narration, startSeconds: input.startSeconds, endSeconds: input.endSeconds, cameraMotion: scene.cameraMotion, overlayText: scene.overlayText ?? null, storyboardProvider: generated.provider, storyboardModel: generated.model, approvedScriptHash: idea.approved_script_hash }
   };
  });
- if (rows.some(row => !row)) return NextResponse.json({ error: "AI changed the approved narration or returned incomplete visual directions. No scene jobs were queued." }, { status: 502 });
- const { data, error: saveError } = await db.from("scene_asset_jobs").upsert(rows, { onConflict: "owner_id,idea_id,sequence" }).select("*");
+ const validRows = rows.filter((row): row is NonNullable<typeof row> => row !== null);
+ if (validRows.length !== count) return NextResponse.json({ error: "AI changed the approved narration or returned incomplete visual directions. No scene jobs were queued." }, { status: 502 });
+ const { data, error: saveError } = await db.from("scene_asset_jobs").upsert(validRows, { onConflict: "owner_id,idea_id,sequence" }).select("*");
  if (saveError) return NextResponse.json({ error: "Could not queue scene asset jobs.", details: saveError.message }, { status: 500 });
  return NextResponse.json({ jobs: data ?? [], queued: rows.length, providerStatus: "queued_for_automated_cloudflare_workers_ai_generation", aiProvider: generated.provider });
 }
