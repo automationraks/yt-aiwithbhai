@@ -40,6 +40,13 @@ export async function PUT(request: Request) {
   const scheduleTime = String(body.scheduleTime ?? "");
   if (!/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(scheduleTime)) return NextResponse.json({ error: "Choose a valid time in 24-hour HH:MM format." }, { status: 400 });
   const enabled = body.enabled === undefined ? true : body.enabled === true;
+  const { data: current, error: readError } = await auth.db!.from("automation_schedules")
+    .select("id,schedule_time,timezone,enabled,last_dispatched_on,updated_at")
+    .eq("owner_id", auth.user!.id).eq("schedule_key", "daily_content_research").maybeSingle();
+  if (readError) return NextResponse.json({ error: "Could not read current schedule.", details: readError.message }, { status: 500 });
+  if (current && current.schedule_time === scheduleTime && current.enabled === enabled) {
+    return NextResponse.json({ schedule: current, unchanged: true, message: "Schedule is unchanged; no additional run was queued." });
+  }
   const { data, error } = await auth.db!.from("automation_schedules").upsert({
     owner_id: auth.user!.id, schedule_key: "daily_content_research", schedule_time: scheduleTime,
     timezone: "Asia/Kolkata", enabled, updated_at: new Date().toISOString()
