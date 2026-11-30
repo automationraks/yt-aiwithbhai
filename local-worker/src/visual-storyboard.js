@@ -20,20 +20,18 @@ const circle=(x,y,r,fill,opacity=1)=>`<circle cx="${x}" cy="${y}" r="${r}" fill=
 const line=(x1,y1,x2,y2,color=palette.cyan,width=5,opacity=1)=>`<path d="M${x1} ${y1} L${x2} ${y2}" fill="none" stroke="${color}" stroke-width="${width}" stroke-linecap="round" opacity="${opacity}"/>`;
 
 function chooseScene(segment,index,previousKind=null){
- const value=[segment.visualPrompt,segment.narration,segment.onScreenText].join(" ").toLowerCase();
- const rules=[
-  [/dashboard|analytics|metric|kpi|conversion|revenue|latency|accuracy|score|chart/,"dashboard"],
-  [/code|api|json|query|sql|terminal|developer|function|token/,"terminal"],
-  [/server|datacenter|data center|gpu|model serving|inference|cloud|compute/,"datacenter"],
-  [/mobile|phone|app|screen|interface|ui|website|checkout|product page/,"product"],
-  [/customer|user|doctor|banker|driver|operator|engineer|person|human|support/,"human"],
-  [/before|after|problem|failure|risk|fraud|attack|bottleneck|slow|manual/,"comparison"],
-  [/flow|pipeline|step|stage|process|sequence|orchestrat|workflow/,"timeline"],
-  [/vector|embedding|retrieval|search|similarity|cluster|data|stream|event/,"datastream"]
- ];
+ const s=[segment.visualPrompt,segment.narration,segment.onScreenText].join(" ").toLowerCase();
+ if(/dashboard|analytics|metric|kpi|conversion|revenue|latency|accuracy|score|chart/.test(s))return "dashboard";
+ if(/code|api|json|query|sql|terminal|developer|function|token/.test(s))return "terminal";
+ if(/server|datacenter|data center|gpu|model serving|inference|cloud|compute/.test(s))return "datacenter";
+ if(/customer|user|doctor|banker|driver|operator|engineer|person|human|support/.test(s))return "human";
+ if(/mobile|phone|app|screen|interface|ui|website|checkout|product page/.test(s))return "product";
+ if(/before|after|problem|failure|risk|fraud|attack|bottleneck|slow|manual/.test(s))return "comparison";
+ if(/flow|pipeline|step|stage|process|sequence|orchestrat|workflow/.test(s))return "timeline";
+ if(/vector|embedding|retrieval|search|similarity|cluster|data|stream|event/.test(s))return "datastream";
  const options=["human","product","dashboard","datacenter","terminal","comparison","datastream","timeline"];
- const selected=rules.find(([pattern])=>pattern.test(value))?.[1]??options[index%options.length];
- return selected===previousKind?options.find(kind=>kind!==previousKind&&kind!==selected)??"cinematic":selected;
+ const selected=options[index%options.length];
+ return selected===previousKind?options[(index+1)%options.length]:selected;
 }
 function dashboard(p,headline,detail){
  const bars=[.35,.55,.42,.74,.62,.9,.78,.98];
@@ -87,7 +85,7 @@ function sceneBody(kind,p,headline,detail){
 }
 export async function renderConceptFrames({job,segment,workDir,index,duration,backgroundPath=null,fps=8}){
  const dir=path.join(workDir,`frames-${String(index+1).padStart(2,"0")}`);await fs.mkdir(dir,{recursive:true});
- const previousKind=index>0&&Array.isArray(job.segments)?job.segments[index-1]?.__visualKind??null:null;
+ const previousKind=index>0?job.segments[index-1]?.__visualKind??null:null;
  const kind=chooseScene(segment,index,previousKind);
  segment.__visualKind=kind;
  const headline=clean(segment.onScreenText||segment.visualPrompt||job.title).slice(0,70)||"The system in action";

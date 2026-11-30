@@ -150,12 +150,8 @@ VISUAL TIMING IS STRICT: Create one scene for every 3-second interval of the nar
    let archivedVideoPath:string|null=null;
    const oldVideoPath=typeof idea.video_storage_path==="string"&&idea.video_storage_path?idea.video_storage_path:(["ready","review_required"].includes(String(idea.video_production_status))?user.id+"/"+idea.id+"/final.mp4":null);
    if(oldVideoPath){
-    const candidate=user.id+"/"+idea.id+"/revisions/archive-"+Date.now()+"-"+crypto.randomUUID()+".mp4";
-    // Storage copy is an administrative preservation operation. The request-scoped
-    // Supabase client is subject to user Storage RLS and may not be allowed to create
-    // objects under the revisions/ prefix, even when the user owns the source video.
-    const storageAdmin=createSupabaseAdminClient();
-    const {error:copyError}=await storageAdmin.storage.from("generated-videos").copy(oldVideoPath,candidate);
+    const candidate=user.id+"/"+idea.id+"/revisions/archive-"+Date.now()+".mp4";
+    const {error:copyError}=await s.storage.from("generated-videos").copy(oldVideoPath,candidate);
     if(!copyError)archivedVideoPath=candidate;
     else if(["ready","review_required"].includes(String(idea.video_production_status))){
       const {data:sourceObject,error:sourceCheckError}=await storageAdmin.storage.from("generated-videos").list(oldVideoPath.split("/").slice(0,-1).join("/"),{search:oldVideoPath.split("/").pop(),limit:10});
