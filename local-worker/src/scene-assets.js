@@ -48,7 +48,7 @@ async function generateValidatedScene({prompt,negativePrompt,narration,sequence}
  let lastError;
  for(let attempt=1;attempt<=2;attempt++){
   try{
-   const result=await runModel(IMAGE_MODEL,{prompt:`${prompt}. Vertical documentary composition, photorealistic, cinematic natural lighting, clear single focal subject, detailed real-world environment, no text, no logos, no watermark. Avoid generic abstract AI imagery. Exclude: ${negativePrompt||"generic abstract technology, random flowchart, unrelated people, text, logo, watermark"}.`,steps:4});
+   const result=await runModel(IMAGE_MODEL,{prompt:`${prompt}. Vertical documentary composition, photorealistic, cinematic natural lighting, clear single focal subject, detailed real-world environment. Compose all essential subjects and action inside the central vertical 9:16 crop-safe area. No text, logos or watermark. Avoid generic abstract AI imagery. Exclude: ${negativePrompt||"generic abstract technology, random flowchart, unrelated people, text, logo, watermark"}.`,steps:4});
    const rawImage=decodeImage(result);
    const image=await sharp(rawImage).resize(1024,1792,{fit:"cover",position:"attention"}).jpeg({quality:90,mozjpeg:true}).toBuffer();
    const validation=await validateImage({image,narration,prompt,sequence});
