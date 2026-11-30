@@ -19,7 +19,7 @@ const rounded=(x,y,w,h,fill=palette.panel,stroke=palette.blue,opacity=1)=>`<rect
 const circle=(x,y,r,fill,opacity=1)=>`<circle cx="${x}" cy="${y}" r="${r}" fill="${fill}" opacity="${opacity}"/>`;
 const line=(x1,y1,x2,y2,color=palette.cyan,width=5,opacity=1)=>`<path d="M${x1} ${y1} L${x2} ${y2}" fill="none" stroke="${color}" stroke-width="${width}" stroke-linecap="round" opacity="${opacity}"/>`;
 
-function chooseScene(segment,index){
+function chooseScene(segment,index,previousKind=null){
  const s=[segment.visualPrompt,segment.narration,segment.onScreenText].join(" ").toLowerCase();
  if(/dashboard|analytics|metric|kpi|conversion|revenue|latency|accuracy|score|chart/.test(s))return "dashboard";
  if(/code|api|json|query|sql|terminal|developer|function|token/.test(s))return "terminal";
@@ -71,16 +71,16 @@ function sceneBody(kind,p,headline,detail){
 }
 export async function renderConceptFrames({job,segment,workDir,index,duration,backgroundPath=null,fps=8}){
  const dir=path.join(workDir,`frames-${String(index+1).padStart(2,"0")}`);await fs.mkdir(dir,{recursive:true});
- const kind=chooseScene(segment,index);
+ const previousKind=index>0?job.segments[index-1]?.__visualKind??null:null;\n const kind=chooseScene(segment,index,previousKind);\n segment.__visualKind=kind;
  const headline=clean(segment.onScreenText||segment.visualPrompt||job.title).slice(0,70)||"The system in action";
  const detail=clean(segment.narration||"").slice(0,110);
  const prompt=clean(segment.visualPrompt||"").slice(0,260);
  const count=Math.max(1,Math.ceil(duration*fps));
  for(let frame=0;frame<count;frame++){
   const p=frame/Math.max(1,count-1);
-  const body=sceneBody(kind,p,headline,detail);
+  const body=sceneBody(kind,p,headline,detail);\n  const background=backgroundPath?await fs.readFile(backgroundPath):null;\n  const backgroundMarkup=background?`<image href="data:image/png;base64,${background.toString("base64")}" x="0" y="0" width="1080" height="1920" preserveAspectRatio="xMidYMid slice"/><rect width="1080" height="1920" fill="#07111f" opacity=".38"/>`:`<rect width="1080" height="1920" fill="url(#bg)"/>`;
   const scanY=330+(p*900);
-  const svg=`<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="1920" viewBox="0 0 1080 1920"><defs><linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#07111f"/><stop offset="1" stop-color="#172c49"/></linearGradient><linearGradient id="shine"><stop stop-color="#43d9f5" stop-opacity="0"/><stop offset=".5" stop-color="#43d9f5" stop-opacity=".13"/><stop offset="1" stop-color="#43d9f5" stop-opacity="0"/></linearGradient></defs><rect width="1080" height="1920" fill="url(#bg)"/><circle cx="940" cy="420" r="390" fill="#6597ff" opacity=".05"/><text x="70" y="125" fill="#43d9f5" font-size="25" font-weight="700" letter-spacing="3">AIWITHBH@I  /  ENGINEERING EXPLAINED</text><text x="70" y="220" fill="#f4f8ff" font-size="42" font-weight="750">${esc(clean(job.title).slice(0,52))}</text>${body}<rect x="70" y="1450" width="940" height="8" rx="4" fill="#29445f"/><rect x="70" y="1450" width="${Math.max(10,940*p)}" height="8" rx="4" fill="#43d9f5"/><text x="70" y="1530" fill="#f4f8ff" font-size="27" font-weight="650">${esc(wrap(headline,32,1)[0]||"")}</text><text x="70" y="1600" fill="#9bb2c9" font-size="20">${esc(wrap(prompt,70,1)[0]||"")}</text><rect x="0" y="${scanY}" width="1080" height="3" fill="url(#shine)" opacity=".9"/><text x="70" y="1800" fill="#9bb2c9" font-size="20">SCENE ${String(index+1).padStart(2,"0")}  ·  ${kind.toUpperCase()}</text></svg>`;
+  const svg=`<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="1920" viewBox="0 0 1080 1920"><defs><linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#07111f"/><stop offset="1" stop-color="#172c49"/></linearGradient><linearGradient id="shine"><stop stop-color="#43d9f5" stop-opacity="0"/><stop offset=".5" stop-color="#43d9f5" stop-opacity=".13"/><stop offset="1" stop-color="#43d9f5" stop-opacity="0"/></linearGradient></defs>${backgroundMarkup}<circle cx="940" cy="420" r="390" fill="#6597ff" opacity=".05"/><text x="70" y="125" fill="#43d9f5" font-size="25" font-weight="700" letter-spacing="3">AIWITHBH@I  /  ENGINEERING EXPLAINED</text><text x="70" y="220" fill="#f4f8ff" font-size="42" font-weight="750">${esc(clean(job.title).slice(0,52))}</text>${body}<rect x="70" y="1450" width="940" height="8" rx="4" fill="#29445f"/><rect x="70" y="1450" width="${Math.max(10,940*p)}" height="8" rx="4" fill="#43d9f5"/><text x="70" y="1530" fill="#f4f8ff" font-size="27" font-weight="650">${esc(wrap(headline,32,1)[0]||"")}</text><text x="70" y="1600" fill="#9bb2c9" font-size="20">${esc(wrap(prompt,70,1)[0]||"")}</text><rect x="0" y="${scanY}" width="1080" height="3" fill="url(#shine)" opacity=".9"/><text x="70" y="1800" fill="#9bb2c9" font-size="20">SCENE ${String(index+1).padStart(2,"0")}  ·  ${kind.toUpperCase()}</text></svg>`;
   const image=sharp(Buffer.from(svg)).resize(540,960);\n  await image.png().toFile(path.join(dir,`frame-${String(frame).padStart(4,"0")}.png`));
  }
  return {dir,count,fps,kind};
