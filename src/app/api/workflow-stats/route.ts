@@ -5,8 +5,15 @@ export async function GET(){
  const db=await createSupabaseServerClient();if(!db)return NextResponse.json({error:"Supabase is not configured."},{status:503});
  const {data:{user},error:a}=await db.auth.getUser();if(a||!user)return NextResponse.json({error:"Unauthorized."},{status:401});
  const since=new Date(Date.now()-30*86400000).toISOString();
+ // Automation Control shows only events from the current calendar date in India.
+ // Keep the 30-day window above for aggregate usage/statistics; it is not the UI event window.
+ const dateParts=new Intl.DateTimeFormat("en-GB",{timeZone:"Asia/Kolkata",year:"numeric",month:"2-digit",day:"2-digit"}).formatToParts(new Date());
+ const part=(type:string)=>dateParts.find(p=>p.type===type)?.value??"";
+ const localDate=`${part("year")}-${part("month")}-${part("day")}`;
+ const dayStart=new Date(`${localDate}T00:00:00+05:30`).toISOString();
+ const nextLocalDate=new Date(new Date(dayStart).getTime()+86400000).toISOString();
  const [eventsResult,ideasResult,usageResult]=await Promise.all([
-  db.from("workflow_event_logs").select("id,idea_id,workflow,event_key,stage,status,message,metadata,created_at").eq("owner_id",user.id).order("created_at",{ascending:false}).limit(500),
+  db.from("workflow_event_logs").select("id,idea_id,workflow,event_key,stage,status,message,metadata,created_at").eq("owner_id",user.id).gte("created_at",dayStart).lt("created_at",nextLocalDate).order("created_at",{ascending:false}).limit(500),
   db.from("content_ideas").select("id,title,status,video_production_status,created_at,target_duration_seconds").eq("owner_id",user.id).order("created_at",{ascending:false}).limit(500),
   db.from("ai_usage_logs").select("id,idea_id,task,provider,model,input_tokens,output_tokens,total_tokens,estimated_cost_usd,cost_currency,cost_is_estimate,fallback_used,duration_ms,created_at").eq("owner_id",user.id).order("created_at",{ascending:false}).limit(1000)
  ]);
