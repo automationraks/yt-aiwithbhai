@@ -8,6 +8,20 @@ function capture(bin,args){return new Promise((resolve,reject)=>{const p=spawn(b
 async function probe(ffprobe,file){return Number((await capture(ffprobe,["-v","error","-show_entries","format=duration","-of","default=noprint_wrappers=1:nokey=1",file])).trim());}
 function lines(text,max=25){const out=[];let line="";for(const word of String(text??"").split(/\s+/)){if((line+" "+word).trim().length>max&&line){out.push(line);line=word;}else line=(line+" "+word).trim();}if(line)out.push(line);return out.slice(0,6);}
 function srtTime(seconds){const ms=Math.max(0,Math.round(seconds*1000)),h=Math.floor(ms/3600000),m=Math.floor(ms%3600000/60000),s=Math.floor(ms%60000/1000),z=ms%1000;return `${String(h).padStart(2,"0")}:${String(m).padStart(2,"0")}:${String(s).padStart(2,"0")},${String(z).padStart(3,"0")}`;}
+export async function writeApprovedScriptSubtitles(script,duration,file){
+ const words=String(script??"").trim().split(/\\s+/).filter(Boolean);
+ if(!words.length||!Number.isFinite(duration)||duration<=0)throw new Error("Cannot create approved-script subtitles without narration and duration.");
+ const groups=[];
+ for(let i=0;i<words.length;){
+  let end=Math.min(words.length,i+7);
+  const punctuation=words.slice(i,end).findIndex((word,index)=>index>=2&&/[.!?][\"')\\]]*$/.test(word));
+  if(punctuation>=0)end=i+punctuation+1;
+  groups.push({text:words.slice(i,end).join(" "),start:i/words.length*duration,end:end/words.length*duration,count:end-i});
+  i=end;
+ }
+ const entries=groups.map((group,index)=>`${index+1}\\n${srtTime(group.start)} --> ${srtTime(group.end)}\\n${group.text}\\n`);
+ await fs.writeFile(file,entries.join("\\n"),"utf8");
+}
 export async function writeSubtitles(transcription,file){const entries=[];let index=1;for(const row of transcription.segments){const words=lines(row.text,34);const span=(row.end-row.start)/Math.max(1,words.length);words.forEach((text,i)=>entries.push(`${index++}\n${srtTime(row.start+i*span)} --> ${srtTime(Math.min(row.end,row.start+(i+1)*span))}\n${text}\n`));}await fs.writeFile(file,entries.join("\n"),"utf8");}
 
 export async function renderSegments({job,workDir,ffmpeg,ffprobe}){
