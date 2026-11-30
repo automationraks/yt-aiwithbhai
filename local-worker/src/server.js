@@ -6,6 +6,7 @@ import {spawn} from "node:child_process";
 import {createClient} from "@supabase/supabase-js";
 import {synthesizeApprovedScript} from "./tts.js";
 import {renderSegments,muxFinal,writeSubtitles} from "./renderer.js";
+import {ensureSceneAssets} from "./scene-assets.js";
 for(const key of ["SUPABASE_URL","SUPABASE_SERVICE_ROLE_KEY","GEMINI_API_KEY"])if(!process.env[key])throw new Error("Missing environment variable "+key);
 if(!process.env.RENDER_WORKER_SECRET&&!process.env.N8N_WEBHOOK_SECRET)throw new Error("Missing RENDER_WORKER_SECRET (or legacy N8N_WEBHOOK_SECRET).");
 const callbackSecret=process.env.RENDER_WORKER_SECRET||process.env.N8N_WEBHOOK_SECRET;
@@ -83,6 +84,7 @@ async function processRenderJob(row){
  const segments=j.segments.map(s=>({...s,durationSeconds:Number(s.durationSeconds)})),planTotal=segments.reduce((n,s)=>n+s.durationSeconds,0);
  if(target<30||target>60||Math.abs(planTotal-target)>1.5)throw new Error("Segment timeline must total 30–60 seconds and match the target duration.");
  await logEvent(row,"segment_render_started","segment_rendering","started","Rendering the approved storyboard into ordered video segments.",{segmentCount:segments.length});
+ await ensureSceneAssets({db,job:row,segments,workerId,logEvent});
  const {data:sceneAssets,error:sceneAssetError}=await db.from("scene_asset_jobs").select("sequence,asset_storage_path,status")
   .eq("owner_id",row.owner_id).eq("idea_id",row.idea_id).eq("status","completed").order("sequence",{ascending:true});
  if(sceneAssetError)throw new Error("Could not load generated scene assets: "+sceneAssetError.message);
@@ -95,6 +97,8 @@ async function processRenderJob(row){
   const segment=segments.find(x=>x.sequence===asset.sequence);
   if(segment)segment.visualAssetPath=local;
  }
+ const missingVisuals=segments.filter(segment=>!segment.visualAssetPath);
+ if(missingVisuals.length)throw new Error("Rendering stopped: generated, narration-validated images are missing for scene(s) "+missingVisuals.map(segment=>segment.sequence).join(", ")+". Generic fallback visuals are disabled for this pipeline.");
  const rendered=await renderSegments({job:{...j,segments},workDir:work,stockDir:stock,ffmpeg,ffprobe});
  await logEvent(row,"segment_render_completed","segment_rendering","completed","All video segments rendered in sequence.",{segmentCount:rendered.clips.length});
  const captionAsr=await transcribe(adjusted),srt=path.join(work,"captions.srt");await writeSubtitles(captionAsr,srt);
