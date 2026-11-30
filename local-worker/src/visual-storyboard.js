@@ -85,7 +85,7 @@ function sceneBody(kind,p,headline,detail){
 }
 export async function renderConceptFrames({job,segment,workDir,index,duration,backgroundPath=null,fps=8}){
  const dir=path.join(workDir,`frames-${String(index+1).padStart(2,"0")}`);await fs.mkdir(dir,{recursive:true});
- const previousKind=index>0?job.segments[index-1]?.__visualKind??null:null;
+ const previousKind=index>0?(job?.segments?.[index-1]?.__visualKind??null):null;
  const kind=chooseScene(segment,index,previousKind);
  segment.__visualKind=kind;
  const headline=clean(segment.onScreenText||segment.visualPrompt||job.title).slice(0,70)||"The system in action";
