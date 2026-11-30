@@ -49,7 +49,9 @@ async function processRenderJob(row){
  const tts=await synthesizeApprovedScript({text:j.approvedScript,apiKey:process.env.GEMINI_API_KEY,model:process.env.GEMINI_TTS_MODEL||"gemini-2.5-flash-preview-tts",voice:process.env.GEMINI_TTS_VOICE||"Kore",language:process.env.GEMINI_TTS_LANGUAGE||"en-IN",python:process.env.PYTHON_PATH||"python",edgeVoice:process.env.EDGE_TTS_VOICE||"en-IN-PrabhatNeural",piperModel:process.env.PIPER_MODEL_PATH||"./models/piper/en_US-lessac-medium.onnx"});
  await logEvent(row,"tts_completed","narration_synthesis","completed",tts.provider==="gemini"?"Approved narration generated using Gemini TTS.":`Approved narration generated using ${tts.provider} fallback.`,{provider:tts.provider,mimeType:tts.mimeType,fallbackReason:tts.fallbackReason||null});
  await fs.writeFile(pcm,tts.audio);await pcmToWav(pcm,wav,tts.mimeType);
- const audioSeconds=await probe(wav),target=Number(j.targetDurationSeconds)||audioSeconds;
+ const audioSeconds=await probe(wav),target=Number(j.targetDurationSeconds);
+ if(!Number.isFinite(target)||target<30||target>60)throw new Error("Invalid approved target duration; expected 30–60 seconds, received: "+String(j.targetDurationSeconds));
+ if(!Number.isFinite(audioSeconds)||audioSeconds<=0)throw new Error("Generated narration has an invalid audio duration: "+String(audioSeconds));
  const ratio=audioSeconds/target;
  const minAllowedSeconds=target*0.82,maxAllowedSeconds=target*1.2;
  await logEvent(row,"tts_duration_measured","narration_validation","measured","Measured generated narration duration against the approved target.",{
@@ -61,14 +63,23 @@ async function processRenderJob(row){
   absoluteMinimumSeconds:30,
   absoluteMaximumSeconds:60
  });
- if(audioSeconds<30||audioSeconds>60)throw new Error(
-  "Gemini TTS duration outside required 30–60 second range: actual="+audioSeconds.toFixed(2)+"s, target="+target.toFixed(2)+"s."
- );
+ // The source narration may be slightly shorter or longer than target. The ratio
+ // guard below limits correction to 0.82–1.20x; FFmpeg then normalizes it.
  if(!Number.isFinite(target)||target<=0)throw new Error("Invalid approved target duration: "+String(j.targetDurationSeconds));
  if(ratio<0.82||ratio>1.2)throw new Error(
   "Narration duration mismatch: actual="+audioSeconds.toFixed(2)+"s, target="+target.toFixed(2)+"s, ratio="+ratio.toFixed(4)+", allowed="+minAllowedSeconds.toFixed(2)+"–"+maxAllowedSeconds.toFixed(2)+"s (0.82–1.20x)."
  );
  const adjusted=path.join(work,"voice-adjusted.wav");await exec(ffmpeg,["-i",wav,"-filter:a",`atempo=${(audioSeconds/target).toFixed(4)}`,"-ac","1","-ar","24000","-y",adjusted]);
+ const adjustedSeconds=await probe(adjusted);
+ if(!Number.isFinite(adjustedSeconds)||Math.abs(adjustedSeconds-target)>0.75)throw new Error(
+  "Narration duration normalization failed: adjusted="+adjustedSeconds.toFixed(2)+"s, target="+target.toFixed(2)+"s."
+ );
+ await logEvent(row,"tts_duration_normalized","narration_validation","completed","Narration speed was normalized to the approved target duration.",{
+  originalAudioSeconds:Number(audioSeconds.toFixed(2)),
+  adjustedAudioSeconds:Number(adjustedSeconds.toFixed(2)),
+  targetDurationSeconds:Number(target.toFixed(2)),
+  atempo:Number((audioSeconds/target).toFixed(4))
+ });
  const segments=j.segments.map(s=>({...s,durationSeconds:Number(s.durationSeconds)})),planTotal=segments.reduce((n,s)=>n+s.durationSeconds,0);
  if(target<30||target>60||Math.abs(planTotal-target)>1.5)throw new Error("Segment timeline must total 30–60 seconds and match the target duration.");
  await logEvent(row,"segment_render_started","segment_rendering","started","Rendering the approved storyboard into ordered video segments.",{segmentCount:segments.length});
