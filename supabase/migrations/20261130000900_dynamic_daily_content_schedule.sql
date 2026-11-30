@@ -6,6 +6,7 @@ create table if not exists public.automation_schedule_runs (
   configured_time text not null check (configured_time ~ '^([01][0-9]|2[0-3]):[0-5][0-9]$'),
   schedule_revision timestamptz not null,
   status text not null default 'running' check (status in ('running','completed','completed_no_new_ideas','failed')),
+  attempt_count integer not null default 1 check (attempt_count between 1 and 3),
   generated_count integer not null default 0,
   saved_count integer not null default 0,
   provider text,
@@ -33,9 +34,9 @@ language plpgsql security definer set search_path=public as $$
 declare run_id uuid;
 begin
   insert into public.automation_schedule_runs(
-    schedule_id, owner_id, local_date, configured_time, schedule_revision, status
+    schedule_id, owner_id, local_date, configured_time, schedule_revision, status, attempt_count
   )
-  select s.id, s.owner_id, p_local_date, p_configured_time, p_schedule_revision, 'running'
+  select s.id, s.owner_id, p_local_date, p_configured_time, p_schedule_revision, 'running', 1
   from public.automation_schedules s
   where s.id=p_schedule_id and s.enabled=true
     and s.schedule_time=p_configured_time and s.updated_at=p_schedule_revision
@@ -46,9 +47,10 @@ begin
 
   update public.automation_schedule_runs r
     set status='running', started_at=now(), completed_at=null,
-        error_message=null, generated_count=0, saved_count=0
+        error_message=null, generated_count=0, saved_count=0,
+        attempt_count=attempt_count+1
   where r.schedule_id=p_schedule_id and r.local_date=p_local_date
-    and r.schedule_revision=p_schedule_revision
+    and r.schedule_revision=p_schedule_revision and r.attempt_count < 3
     and (r.status='failed' or (r.status='running' and r.started_at < now()-interval '15 minutes'))
   returning r.id into run_id;
   return run_id;
