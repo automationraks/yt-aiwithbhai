@@ -1,4 +1,5 @@
--- Idempotent repair for the owner-scoped content script revision RPC.\n-- Recreates the RPC if it was missing and asks PostgREST to refresh its schema cache.
+-- Idempotent repair for the owner-scoped content script revision RPC.
+-- Recreates the RPC if it was missing and asks PostgREST to refresh its schema cache.
 create table if not exists public.content_idea_script_revisions (
   id uuid primary key default gen_random_uuid(),
   owner_id uuid not null references auth.users(id) on delete cascade,
@@ -107,4 +108,6 @@ $$;
 
 revoke all on function public.save_content_idea_script_revision(uuid, jsonb, integer) from public, anon;
 grant execute on function public.save_content_idea_script_revision(uuid, jsonb, integer) to authenticated;
-\n\nnotify pgrst, 'reload schema';\n
+
+
+notify pgrst, 'reload schema';
