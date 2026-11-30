@@ -183,8 +183,9 @@ VISUAL TIMING IS STRICT: Create one scene for every 3-second interval of the nar
  if(readError)return NextResponse.json({error:"Could not load idea.",details:readError.message},{status:500});
  if(!existing)return NextResponse.json({error:"Idea not found."},{status:404});
  if(body.status==="approved"){
-   if(["queued","processing","ready"].includes(String(existing.video_production_status)))
-     return NextResponse.json({error:"This idea has already been approved or queued."},{status:409});
+   const currentProductionStatus=String(existing.video_production_status??"not_started");
+   if(["queued","processing"].includes(currentProductionStatus))
+     return NextResponse.json({error:"This idea already has an active video render in the queue. Wait for it to finish before starting another render."},{status:409});
    const appUrl=process.env.NEXT_PUBLIC_APP_URL?.trim().replace(/\/+$/, "");
    if(!appUrl)return NextResponse.json({error:"NEXT_PUBLIC_APP_URL is required for the production callback. Configure it in Vercel and redeploy."},{status:503});
    let parsedAppUrl:URL;
@@ -203,6 +204,8 @@ VISUAL TIMING IS STRICT: Create one scene for every 3-second interval of the nar
    if(!queueSecret)return NextResponse.json({error:"Video queue authentication is not configured. Add RENDER_WORKER_SECRET in Vercel (N8N_WEBHOOK_SECRET remains supported for backward compatibility)."},{status:503});
    const {createHash}=await import("node:crypto");
    const scriptHash=createHash("sha256").update(approvedScript,"utf8").digest("hex");
+   if(currentProductionStatus==="ready"&&existing.approved_script_hash===scriptHash)
+     return NextResponse.json({error:"This exact script has already been approved and rendered. Regenerate the content first if you want a new video."},{status:409});
    const duration=Math.max(30,Math.min(60,Number(existing.target_duration_seconds)||45));
    const words=approvedScript.split(/\s+/).filter(Boolean);
    const segmentCount=Math.ceil(duration/3);
