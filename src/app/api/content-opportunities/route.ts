@@ -133,7 +133,8 @@ Return complete publishing copy and scene directions. Voiceover and script must 
    const script_package={complexity:String(rawPkg.complexity??"medium"),estimatedDurationSeconds:duration,script:String(rawPkg.script??voiceover),voiceover,scenes,_revisionMetadata:{title:String(pkg.title??idea.title).slice(0,220),hook:String(pkg.hook??idea.hook).slice(0,700),outline:Array.isArray(pkg.outline)?pkg.outline.slice(0,12):idea.outline,topic:String(pkg.topic??idea.topic).slice(0,180)},instagramCaption:String(rawPkg.instagramCaption??""),hashtags:Array.isArray(rawPkg.hashtags)?rawPkg.hashtags.filter((x):x is string=>typeof x==="string").slice(0,15):[],youtubeTitle:String(rawPkg.youtubeTitle??pkg.title??idea.title),youtubeDescription:String(rawPkg.youtubeDescription??""),videoStyle:String(rawPkg.videoStyle??"Premium technology documentary, vertical 9:16")};
    // Preserve the previous finished MP4 before the revision clears the active preview pointer.
    let archivedVideoPath:string|null=null;
-   if(typeof idea.video_storage_path==="string"&&idea.video_storage_path){
+   const oldVideoPath=typeof idea.video_storage_path==="string"&&idea.video_storage_path?idea.video_storage_path:(["ready","review_required"].includes(String(idea.video_production_status))?user.id+"/"+idea.id+"/final.mp4":null);
+   if(oldVideoPath){
     const candidate=user.id+"/"+idea.id+"/revisions/archive-"+Date.now()+".mp4";
     const {error:copyError}=await s.storage.from("generated-videos").copy(oldVideoPath,candidate);
     if(!copyError)archivedVideoPath=candidate;
