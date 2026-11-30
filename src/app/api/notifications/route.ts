@@ -32,7 +32,13 @@ export async function PATCH(request: Request) {
     const { data, error } = await supabase.from("app_notifications").delete()
       .eq("owner_id", user.id).in("notification_type", productionTypes).select("id");
     if (error) return NextResponse.json({ error: "Could not clear production notifications.", details: error.message }, { status: 500 });
-    return NextResponse.json({ ok: true, cleared: data?.length ?? 0 });
+    // Generic workflow_failure notices are also production notices when their
+    // metadata identifies the video_production workflow. Preserve research/publishing failures.
+    const { data: workflowFailures, error: workflowError } = await supabase.from("app_notifications").delete()
+      .eq("owner_id", user.id).eq("notification_type", "workflow_failure")
+      .contains("metadata", { workflow: "video_production" }).select("id");
+    if (workflowError) return NextResponse.json({ error: "Production notices were partially cleared.", details: workflowError.message }, { status: 500 });
+    return NextResponse.json({ ok: true, cleared: (data?.length ?? 0) + (workflowFailures?.length ?? 0) });
   }
 
   let query = supabase.from("app_notifications").update({ read_at: new Date().toISOString() }).eq("owner_id", user.id).is("read_at", null);
