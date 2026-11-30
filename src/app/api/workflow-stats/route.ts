@@ -7,7 +7,9 @@ export async function GET(){
  const since=new Date(Date.now()-30*86400000).toISOString();
  // Automation Control shows only events from the current calendar date in India.
  // Keep the 30-day window above for aggregate usage/statistics; it is not the UI event window.
- const localDate=new Intl.DateTimeFormat("en-CA",{timeZone:"Asia/Kolkata",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date());
+ const dateParts=new Intl.DateTimeFormat("en-GB",{timeZone:"Asia/Kolkata",year:"numeric",month:"2-digit",day:"2-digit"}).formatToParts(new Date());
+ const part=(type:string)=>dateParts.find(p=>p.type===type)?.value??"";
+ const localDate=`${part("year")}-${part("month")}-${part("day")}`;
  const dayStart=new Date(`${localDate}T00:00:00+05:30`).toISOString();
  const nextLocalDate=new Date(new Date(dayStart).getTime()+86400000).toISOString();
  const [eventsResult,ideasResult,usageResult]=await Promise.all([
