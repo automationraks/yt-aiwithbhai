@@ -7,27 +7,11 @@ import { getActiveWorkspace } from "@/lib/workspaces/context";
 export const runtime="nodejs";export const dynamic="force-dynamic";
 type OpportunityVideoRef={videoId:string;title:string;description:string;publishedAt:string|null;views:number|null;url:string;channel:string;channelUrl:string|null;platform:"youtube"};
 type OpportunityInstagramRef={mediaId:string;username:string;title:string;caption:string;url:string;publishedAt:string|null;mediaType:string|null;productType:string|null;likes:number|null;comments:number|null;platform:"instagram"};
-const system = `You are a senior short-form documentary director, technical storyteller and visual production designer for AIWithBh@i. Audience: software engineers, architects and IT professionals. Focus on practical AI system design, LLM architecture, RAG, agents, model serving, production reliability, security, evaluation and enterprise use cases across retail, healthcare, airlines, banking, finance and logistics. Return JSON only: {ideas:[{title,hook,industry,topic,format,language,audience,problem,architectureAngle,outline:[...],differentiation,whyNow,opportunityScore,sourceVideoIds:[...],sourceInstagramIds:[...],scriptPackage:{complexity,estimatedDurationSeconds,script,voiceover,scenes:[{startSeconds,endSeconds,narration,visualPrompt,cameraMotion,onScreenText,audioDirection,visualType,transition}] ,instagramCaption,hashtags,youtubeTitle,youtubeDescription,videoStyle}}]}. Generate 6-10 original ideas, each citing at least one supplied YouTube video or Instagram post when relevant. Use only supplied IDs and never invent reference links or facts. Do not copy competitor titles. Prefer case-study-first scenario explainers with specific business context, real consequences, trade-offs and a clear payoff. Avoid generic news and shallow listicles.
+const system = `You are a senior short-form documentary director, technical storyteller and visual production designer for AIWithBh@i. Audience: software engineers, architects and IT professionals. Focus on practical AI system design, LLM architecture, RAG, agents, model serving, production reliability, security, evaluation and enterprise use cases across retail, healthcare, airlines, banking, finance and logistics. Return JSON only: {ideas:[{title,hook,industry,topic,format,language,audience,problem,architectureAngle,outline:[...],differentiation,whyNow,opportunityScore,sourceVideoIds:[...],sourceInstagramIds:[...],scriptPackage:{complexity,estimatedDurationSeconds,script,voiceover,instagramCaption,hashtags,youtubeTitle,youtubeDescription,videoStyle}}]}. Generate 6-10 original ideas, each citing at least one supplied YouTube video or Instagram post when relevant. Use only supplied IDs and never invent reference links or facts. Do not copy competitor titles. Prefer case-study-first scenario explainers with specific business context, real consequences, trade-offs and a clear payoff. Avoid generic news and shallow listicles.
 
 NARRATION: Produce one natural Indian English voiceover of 30-60 seconds. Start with a compelling 1-2 second hook, explain one clear story, and end with a concise takeaway/CTA. The narration must be coherent when read aloud. Keep technical claims accurate and avoid unsupported statistics.
 
-VISUAL STORYBOARD: The audio is NOT a slideshow narration over one diagram. Build a fast-paced, visually varied mini-documentary in sequential scenes of exactly 3 seconds each, except the final remainder, with continuous time coverage from 0 to estimatedDurationSeconds and no gaps/overlaps. This renderer cuts the video into three-second clips, so do not create shorter or overlapping scenes. Each scene must map to the exact words spoken during its time window. The scene narration must be the verbatim contiguous excerpt from voiceover for that time range; do not paraphrase or invent extra spoken words. Every scene must have a specific visual concept that literally depicts its narration: named objects, people/roles, environments, devices, data, UI states, system behavior or physical actions. Do not use generic labels like "AI technology background", "futuristic network", "flowchart", or "technical visual".
-
-VISUAL VARIETY: Consecutive scenes must use different visual compositions and preferably different visual types. Mix cinematic real-world establishing shots, close-up object/product shots, human/operator moments, realistic software UI or terminal screens, animated data moving through a system, server/GPU/datacenter shots, before-vs-after comparisons, dashboards/charts, and simple explanatory diagrams only when a diagram genuinely clarifies that specific spoken sentence. Do not use a flowchart as the default visual. Do not repeat the same static composition across scenes. Show the actual scenario (e.g. a shopper searching, a product image being embedded, candidate results appearing, a reranker changing the order, a latency chart improving), not the same generic boxes with new labels.
-
-For EVERY scene provide:
-- startSeconds and endSeconds: accurate contiguous timeline, total duration equals voiceover duration.
-- narration: exact voiceover excerpt spoken during this scene.
-- visualPrompt: detailed, standalone image/video direction specifying subject, setting, action, composition, camera angle, lighting, visual style and relevant props/UI. It must be different from adjacent scenes and directly match the narration.
-- visualType: choose one of cinematic, closeup, human, product_ui, terminal, datacenter, dashboard, data_animation, comparison, diagram.
-- cameraMotion: explicit motion such as dolly-in, tracking shot, rack focus, orbit, pan, parallax, animated reveal or split-screen wipe. Avoid "slow push-in" repeated.
-- onScreenText: one short, readable headline or key phrase, not a paragraph. Never rely on text baked into generated imagery.
-- audioDirection: sound design cues only; narration is synthesized separately and must remain unchanged.
-- transition: specify a purposeful cut, match cut, whip pan, wipe or cross-dissolve.
-
-VISUAL QUALITY: Premium technology documentary, cinematic lighting, strong depth, meaningful foreground/background, crisp detail, clear focal subject, controlled color palette, vertical 9:16 framing. Avoid a full-screen static flowchart, repeated cards, empty abstract gradients, illegible UI, decorative code unrelated to the spoken words, logos, watermarks, copyrighted characters and text-heavy screens. Use diagrams sparingly (maximum one scene per video, unless the story truly requires more). Ensure every visual tells the viewer something new. The complete video should feel like a sequence of connected shots from a professionally edited documentary, not a presentation deck.
-
-Return all required fields. Generate scene descriptions that the renderer can interpret directly; do not assume it will invent additional visual detail.`;
+SCRIPT FIRST: Generate the complete, accurate narration and script only. Do not create scenes, image prompts, camera directions or storyboard content at this stage. A separate production step will create a storyboard from the owner-approved frozen narration.\n\nThe script and narration are the only outputs in this step. No storyboard or scene prompts.`;
 
 export async function GET(request:Request){
  const s=await createSupabaseServerClient();if(!s)return NextResponse.json({error:"Supabase is not configured."},{status:503});
@@ -88,10 +72,10 @@ export async function POST(){
    const fallbackDuration=complexity==="complex"?55:complexity==="medium"?45:35;
    const requestedDuration=Number(pkg.estimatedDurationSeconds);
    const duration=Number.isFinite(requestedDuration)?Math.max(30,Math.min(60,Math.round(requestedDuration))):Math.max(30,Math.min(60,fallbackDuration));
-   const voiceover=String(pkg.voiceover??pkg.script??"");const narrationWords=voiceover.split(/\s+/).filter(Boolean);
-   const rawScenes=Array.isArray(pkg.scenes)?pkg.scenes:[];const scenes=Array.from({length:Math.ceil(duration/3)},(_,index)=>{const startSeconds=index*3,endSeconds=Math.min(duration,(index+1)*3);const scene=rawScenes.find((item:Record<string,unknown>)=>Number(item.endSeconds)>startSeconds&&Number(item.startSeconds)<endSeconds) as Record<string,unknown>|undefined;const from=Math.floor(index*narrationWords.length/Math.ceil(duration/3)),to=Math.floor((index+1)*narrationWords.length/Math.ceil(duration/3));return {startSeconds,endSeconds,narration:String(scene?.narration??narrationWords.slice(from,to).join(" ")),visualPrompt:String(scene?.visualPrompt??"Realistic, technically accurate visual illustrating this narration frame"),onScreenText:String(scene?.onScreenText??""),cameraMotion:String(scene?.cameraMotion??"Slow push-in with subtle parallax"),audioDirection:String(scene?.audioDirection??"Indian English voiceover, clear pronunciation, subtle sound design")};});const scriptPackage={complexity,estimatedDurationSeconds:duration,script:String(pkg.script??""),voiceover,scenes,instagramCaption:String(pkg.instagramCaption??""),hashtags:Array.isArray(pkg.hashtags)?pkg.hashtags.filter((x):x is string=>typeof x==="string").slice(0,15):[],youtubeTitle:String(pkg.youtubeTitle??title),youtubeDescription:String(pkg.youtubeDescription??""),videoStyle:String(pkg.videoStyle??"Vertical 9:16, clean technical motion graphics, readable subtitles, crisp HD visuals")};
+   const voiceover=String(pkg.voiceover??pkg.script??"");
+   const scenes: Array<Record<string,unknown>>=[];const scriptPackage={complexity,estimatedDurationSeconds:duration,script:String(pkg.script??""),voiceover,scenes,instagramCaption:String(pkg.instagramCaption??""),hashtags:Array.isArray(pkg.hashtags)?pkg.hashtags.filter((x):x is string=>typeof x==="string").slice(0,15):[],youtubeTitle:String(pkg.youtubeTitle??title),youtubeDescription:String(pkg.youtubeDescription??""),videoStyle:String(pkg.videoStyle??"Vertical 9:16, cinematic photorealistic scene imagery, subtle camera movement, readable subtitles, crisp HD visuals")};
    return {owner_id:user.id,channel_workspace_id:ws.id,title,hook:String(item.hook??"").slice(0,700),outline:Array.isArray(item.outline)?item.outline.slice(0,12):[],format:"short",language:"en-IN",topic:String(item.topic??item.industry??"AI system design").slice(0,180),opportunity_score:Math.max(0,Math.min(100,Number(item.opportunityScore)||0)),source_video_ids:sourceIds,source_references:references,idea_key:key,status:"idea",script_package:scriptPackage,target_duration_seconds:duration,video_production_status:"not_started"};
- }).filter(x=>x.title&&(x.source_video_ids.length>0||x.source_references.some(ref=>ref.platform==="instagram"))&&x.idea_key&&x.script_package.script.trim().length>0&&x.script_package.scenes.length===Math.ceil(x.target_duration_seconds/3));
+ }).filter(x=>x.title&&(x.source_video_ids.length>0||x.source_references.some(ref=>ref.platform==="instagram"))&&x.idea_key&&x.script_package.script.trim().length>0);
  if(!videos.length&&!instagramPosts.length)return NextResponse.json({error:"Video Explorer has no shortlisted videos yet. Add YouTube or Instagram videos to its shortlist first."},{status:409});if(!ideas.length)return NextResponse.json({error:"AI did not produce ideas with valid shortlisted-video references. Refresh competitor videos and retry."},{status:502});const {data:saved,error}=await s.from("content_ideas").upsert(ideas,{onConflict:"owner_id,idea_key",ignoreDuplicates:true}).select("*");if(error)return NextResponse.json({error:"Could not save opportunities. Apply the research migration first.",details:error.message},{status:500});const {data:all}=await s.from("content_ideas").select("*").eq("owner_id",user.id).eq("channel_workspace_id",ws.id).order("created_at",{ascending:false}).limit(100);const visibleIdeas=(all??[]).filter(idea=>(Array.isArray(idea.source_video_ids)&&idea.source_video_ids.some((id:string)=>valid.has(id)))||(Array.isArray(idea.source_references)&&idea.source_references.some((ref:{platform?:string;mediaId?:string})=>ref.platform==="instagram"&&typeof ref.mediaId==="string"&&validInstagram.has(ref.mediaId)))).slice(0,60);await s.from("ai_usage_logs").insert({owner_id:user.id,task:"content_opportunities_generation",provider:result.provider,model:result.model,input_tokens:result.usage.inputTokens,output_tokens:result.usage.outputTokens,total_tokens:result.usage.totalTokens,estimated_cost_usd:result.usage.estimatedCostUsd,cost_is_estimate:true,fallback_used:result.fallbackUsed,duration_ms:result.usage.durationMs,metadata:{generated:ideas.length,newlySaved:saved?.length??0}});await logWorkflowEvent({ownerId:user.id,workflow:"idea_generation",eventKey:"generation_completed",stage:"generation_completed",status:"completed",message:"Manual content-opportunity research generated video idea packages.",metadata:{generated:ideas.length,newlySaved:saved?.length??0,provider:result.provider,model:result.model,fallbackUsed:result.fallbackUsed,inputTokens:result.usage.inputTokens,outputTokens:result.usage.outputTokens,totalTokens:result.usage.totalTokens,estimatedCostUsd:result.usage.estimatedCostUsd,costIsEstimate:true,youtubeSources:videos.length,instagramSources:instagramPosts.length}});return NextResponse.json({ideas:visibleIdeas.length?visibleIdeas:saved??[],generated:ideas.length,newlySaved:saved?.length??0,provider:result.provider,fallbackUsed:result.fallbackUsed,referenceVideosUsed:videos.length,instagramPostsUsed:instagramPosts.length});
  }catch(e){return NextResponse.json({error:e instanceof Error?e.message:"Opportunity generation failed."},{status:502});}
 }
@@ -113,14 +97,14 @@ export async function PATCH(request:Request){
   const comments=String(body.comments??"").trim().slice(0,2000);
   if(!comments)return NextResponse.json({error:"Regeneration instructions are required."},{status:400});
   try{
-   const system=`You are the senior editorial strategist, technical fact-checker, short-form documentary writer and visual director for AIWithBh@i. Audience: software engineers, architects and IT professionals. Return JSON only with title, hook, outline, topic and scriptPackage. scriptPackage must include complexity, estimatedDurationSeconds, script, voiceover, scenes, instagramCaption, hashtags, youtubeTitle, youtubeDescription, videoStyle.
+   const system=`You are the senior editorial strategist, technical fact-checker, short-form documentary writer and visual director for AIWithBh@i. Audience: software engineers, architects and IT professionals. Return JSON only with title, hook, outline, topic and scriptPackage. scriptPackage must include complexity, estimatedDurationSeconds, script, voiceover, instagramCaption, hashtags, youtubeTitle, youtubeDescription, videoStyle.
 Create a genuinely new and improved editorial treatment of the same underlying topic, not a paraphrase. Preserve useful source evidence. Do not invent facts, statistics or customer stories. Use natural Indian English, 30-60 seconds, strong hook, concrete scenario, clear technical explanation, one trade-off and memorable takeaway. Script and voiceover must contain exactly the same spoken words.
-VISUAL TIMING IS STRICT: Create one scene for every 3-second interval of the narration, with the final scene shortened to the remaining duration. For a 45-second narration, return exactly 15 scenes. For 42 seconds, exactly 14. Every scene has startSeconds, endSeconds, narration, visualPrompt, visualType, cameraMotion, onScreenText, audioDirection and transition. Scenes must cover the full timeline without gaps or overlap. Narration must be the exact consecutive words spoken in that interval, in order. Each scene must show a different shot and a specific action matching those exact spoken words. Do not use the same visual type or camera composition in adjacent scenes. Alternate cinematic real-world shots, close-up objects, human operators, realistic software UI, terminal/code, datacenters, dashboards, animated data, comparison shots and diagrams only when needed. Never use generic AI backgrounds, repeated cards or static slides. Every visualPrompt must independently describe subject, action, setting, framing, lighting and focal point. cameraMotion must be explicit and vary between adjacent scenes. Premium technology documentary, vertical 9:16.`;
+Do not generate a storyboard or visual prompts in this step. The approved narration is frozen first; a separate storyboard pass will create scene visuals from exact narration excerpts.`;
    const regenerationInput={brand:"AIWithBh@i",title:idea.title,hook:idea.hook,topic:idea.topic,outline:idea.outline,industry:idea.industry,problem:idea.problem,architectureAngle:idea.architecture_angle,sourceReferences:idea.source_references,existingScriptPackage:idea.script_package,ownerInstructions:comments,optionalOwnerEditedNarration:typeof body.editedNarration==="string"?body.editedNarration.slice(0,5000):""};
    let generated:Awaited<ReturnType<typeof generateResearchJson>>;
    try{generated=await generateResearchJson(system,JSON.stringify(regenerationInput));}
    catch(firstError){
-    const compact=`Return valid JSON only. Create a fresh 42-second Indian-English tech documentary short about the supplied topic. JSON keys: title,hook,outline,topic,scriptPackage. scriptPackage keys: complexity,estimatedDurationSeconds (42),script,voiceover,scenes,instagramCaption,hashtags,youtubeTitle,youtubeDescription,videoStyle. Script and voiceover identical. Return exactly 14 scenes, each 3 seconds, with startSeconds,endSeconds,narration,visualPrompt,visualType,cameraMotion,onScreenText,audioDirection,transition. Every scene must depict its own exact voiceover excerpt, with a distinct shot/composition from adjacent scenes. No unsupported facts.`;
+    const compact=`Return valid JSON only. Create a fresh 42-second Indian-English tech documentary short about the supplied topic. JSON keys: title,hook,outline,topic,scriptPackage. scriptPackage keys: complexity,estimatedDurationSeconds (42),script,voiceover,instagramCaption,hashtags,youtubeTitle,youtubeDescription,videoStyle. Script and voiceover identical. Do not return scenes or visual prompts in this script-writing pass. No unsupported facts.`;
     try{generated=await generateResearchJson(compact,JSON.stringify(regenerationInput));}
     catch(retryError){throw new Error("Content generation failed after retry: "+(retryError instanceof Error?retryError.message:"unknown AI error"));}
    }
@@ -128,32 +112,28 @@ VISUAL TIMING IS STRICT: Create one scene for every 3-second interval of the nar
    const voiceover=String(rawPkg.voiceover??rawPkg.script??"").trim();
    if(voiceover.length<80)return NextResponse.json({error:"AI returned an incomplete narration. No changes were saved."},{status:502});
    const duration=Math.max(30,Math.min(60,Math.round(Number(rawPkg.estimatedDurationSeconds)||Number(idea.target_duration_seconds)||42)));
-   const words=voiceover.split(/\\s+/).filter(Boolean);const count=Math.ceil(duration/3);
-   let rawScenes=Array.isArray(rawPkg.scenes)?rawPkg.scenes as Array<Record<string,unknown>>:[];
-   const validScenes=rawScenes.length>=count&&rawScenes.slice(0,count).every(scene=>String(scene.visualPrompt??"").trim()&&String(scene.cameraMotion??"").trim());
-   if(!validScenes){
-    const storyboardPrompt=`Return JSON only with a scenes array containing exactly ${count} objects for a ${duration}-second vertical 9:16 documentary. Each object: startSeconds,endSeconds,narration,visualPrompt,visualType,cameraMotion,onScreenText,audioDirection,transition. Each scene is exactly 3 seconds except the final remainder. The narration must be verbatim consecutive words from the supplied voiceover, in exact order, with no missing or duplicated words. Every visual must be a distinct, concrete shot directly illustrating its narration. Change shot type, subject framing and camera movement every scene. Avoid generic slides and repeated diagrams.`;
-    const repaired=await generateResearchJson(storyboardPrompt,JSON.stringify({voiceover,durationSeconds:duration,requiredSceneCount:count,topic:idea.topic}));
-    const repairData=repaired.data as Record<string,unknown>;
-    rawScenes=Array.isArray(repairData.scenes)?repairData.scenes as Array<Record<string,unknown>>:[];
-    if(rawScenes.length<count||rawScenes.slice(0,count).some(scene=>!String(scene.visualPrompt??"").trim()||!String(scene.cameraMotion??"").trim()))return NextResponse.json({error:"AI could not create "+count+" complete three-second visual scenes after retry. No changes were saved."},{status:502});
-    generated={...generated,provider:repaired.provider,model:repaired.model,fallbackUsed:generated.fallbackUsed||repaired.fallbackUsed,usage:{inputTokens:generated.usage.inputTokens+repaired.usage.inputTokens,outputTokens:generated.usage.outputTokens+repaired.usage.outputTokens,totalTokens:generated.usage.totalTokens+repaired.usage.totalTokens,estimatedCostUsd:generated.usage.estimatedCostUsd+repaired.usage.estimatedCostUsd,costIsEstimate:true,durationMs:generated.usage.durationMs+repaired.usage.durationMs}};
-   }
-   const scenes=Array.from({length:count},(_,i)=>{
-    const startSeconds=i*3,endSeconds=Math.min(duration,(i+1)*3),src=rawScenes[i]??{};
+   const words=voiceover.split(/\s+/).filter(Boolean);const count=Math.ceil(duration/3);
+   const storyboardInputs=Array.from({length:count},(_,i)=>{
+    const startSeconds=i*3,endSeconds=Math.min(duration,(i+1)*3);
     const from=Math.floor(i*words.length/count),to=Math.floor((i+1)*words.length/count);
-    return {startSeconds,endSeconds,narration:words.slice(from,to).join(" "),visualPrompt:String(src.visualPrompt??""),visualType:String(src.visualType??"cinematic"),cameraMotion:String(src.cameraMotion??""),onScreenText:String(src.onScreenText??""),audioDirection:String(src.audioDirection??""),transition:String(src.transition??"cut")};
+    return {sequence:i+1,startSeconds,endSeconds,narration:words.slice(from,to).join(" ")};
    });
-   if(scenes.some(scene=>!scene.visualPrompt.trim()||!scene.cameraMotion.trim()))return NextResponse.json({error:"AI returned incomplete three-second scene directions. No changes were saved."},{status:502});
+   const storyboardPrompt=`The narration is already written and frozen. Do NOT rewrite, paraphrase, shorten or add spoken words. Create a visually specific storyboard only. Return JSON only with a scenes array containing exactly ${count} objects. Copy each input scene's sequence, startSeconds, endSeconds and narration EXACTLY. Add visualPrompt, visualType, cameraMotion, onScreenText, audioDirection and transition. Each visualPrompt must depict the concrete nouns, people, objects, setting and action in that scene's exact narration, not merely the broad topic. Describe one clear cinematic shot with subject, environment, action, camera framing, lighting and focal point. Use varied compositions and visual types across adjacent scenes: real-world cinematic, close-up, human, product UI, terminal, datacenter, dashboard, data animation or comparison. Use diagrams sparingly. Avoid generic AI backgrounds, repeated abstract networks, flowcharts, text baked into imagery, logos and watermarks. Vertical 9:16 premium documentary style.`;
+   const storyboard=await generateResearchJson(storyboardPrompt,JSON.stringify({topic:idea.topic,durationSeconds:duration,scenes:storyboardInputs}));
+   const storyboardData=storyboard.data as Record<string,unknown>;
+   const rawScenes=Array.isArray(storyboardData.scenes)?storyboardData.scenes as Array<Record<string,unknown>>:[];
+   if(rawScenes.length!==count||rawScenes.some((scene,i)=>!String(scene.visualPrompt??"").trim()||!String(scene.cameraMotion??"").trim()||String(scene.narration??"")!==storyboardInputs[i].narration))return NextResponse.json({error:"AI returned an incomplete storyboard or changed the frozen narration. No changes were saved."},{status:502});
+   const scenes=storyboardInputs.map((input,i)=>{
+    const src=rawScenes[i];
+    return {...input,visualPrompt:String(src.visualPrompt),visualType:String(src.visualType??"cinematic"),cameraMotion:String(src.cameraMotion),onScreenText:String(src.onScreenText??""),audioDirection:String(src.audioDirection??""),transition:String(src.transition??"cut")};
+   });
+   generated={...generated,provider:storyboard.provider,model:storyboard.model,fallbackUsed:generated.fallbackUsed||storyboard.fallbackUsed,usage:{inputTokens:generated.usage.inputTokens+storyboard.usage.inputTokens,outputTokens:generated.usage.outputTokens+storyboard.usage.outputTokens,totalTokens:generated.usage.totalTokens+storyboard.usage.totalTokens,estimatedCostUsd:generated.usage.estimatedCostUsd+storyboard.usage.estimatedCostUsd,costIsEstimate:true,durationMs:generated.usage.durationMs+storyboard.usage.durationMs}};
    const script_package={complexity:String(rawPkg.complexity??"medium"),estimatedDurationSeconds:duration,script:String(rawPkg.script??voiceover),voiceover,scenes,_revisionMetadata:{title:String(pkg.title??idea.title).slice(0,220),hook:String(pkg.hook??idea.hook).slice(0,700),outline:Array.isArray(pkg.outline)?pkg.outline.slice(0,12):idea.outline,topic:String(pkg.topic??idea.topic).slice(0,180)},instagramCaption:String(rawPkg.instagramCaption??""),hashtags:Array.isArray(rawPkg.hashtags)?rawPkg.hashtags.filter((x):x is string=>typeof x==="string").slice(0,15):[],youtubeTitle:String(rawPkg.youtubeTitle??pkg.title??idea.title),youtubeDescription:String(rawPkg.youtubeDescription??""),videoStyle:String(rawPkg.videoStyle??"Premium technology documentary, vertical 9:16")};
    // Preserve the previous finished MP4 before the revision clears the active preview pointer.
    let archivedVideoPath:string|null=null;
    const oldVideoPath=typeof idea.video_storage_path==="string"&&idea.video_storage_path?idea.video_storage_path:(["ready","review_required"].includes(String(idea.video_production_status))?user.id+"/"+idea.id+"/final.mp4":null);
    if(oldVideoPath){
-    const candidate=user.id+"/"+idea.id+"/revisions/archive-"+Date.now()+"-"+crypto.randomUUID()+".mp4";
-    // Storage copy is an administrative preservation operation. The request-scoped
-    // Supabase client is subject to user Storage RLS and may not be allowed to create
-    // objects under the revisions/ prefix, even when the user owns the source video.
+    const candidate=user.id+"/"+idea.id+"/revisions/archive-"+Date.now()+".mp4";
     const storageAdmin=createSupabaseAdminClient();
     const sourceFolder=oldVideoPath.split("/").slice(0,-1).join("/");
     const sourceFilename=oldVideoPath.split("/").pop()??"";
@@ -188,8 +168,9 @@ VISUAL TIMING IS STRICT: Create one scene for every 3-second interval of the nar
  if(readError)return NextResponse.json({error:"Could not load idea.",details:readError.message},{status:500});
  if(!existing)return NextResponse.json({error:"Idea not found."},{status:404});
  if(body.status==="approved"){
-   if(["queued","processing","ready"].includes(String(existing.video_production_status)))
-     return NextResponse.json({error:"This idea has already been approved or queued."},{status:409});
+   const currentProductionStatus=String(existing.video_production_status??"not_started");
+   if(["queued","processing"].includes(currentProductionStatus))
+     return NextResponse.json({error:"This idea already has an active video render in the queue. Wait for it to finish before starting another render."},{status:409});
    const appUrl=process.env.NEXT_PUBLIC_APP_URL?.trim().replace(/\/+$/, "");
    if(!appUrl)return NextResponse.json({error:"NEXT_PUBLIC_APP_URL is required for the production callback. Configure it in Vercel and redeploy."},{status:503});
    let parsedAppUrl:URL;
@@ -208,28 +189,59 @@ VISUAL TIMING IS STRICT: Create one scene for every 3-second interval of the nar
    if(!queueSecret)return NextResponse.json({error:"Video queue authentication is not configured. Add RENDER_WORKER_SECRET in Vercel (N8N_WEBHOOK_SECRET remains supported for backward compatibility)."},{status:503});
    const {createHash}=await import("node:crypto");
    const scriptHash=createHash("sha256").update(approvedScript,"utf8").digest("hex");
+   if(currentProductionStatus==="ready"&&existing.approved_script_hash===scriptHash)
+     return NextResponse.json({error:"This exact script has already been approved and rendered. Regenerate the content first if you want a new video."},{status:409});
    const duration=Math.max(30,Math.min(60,Number(existing.target_duration_seconds)||45));
-   const words=approvedScript.split(/\s+/).filter(Boolean);
+   const words=approvedScript.split(/\\s+/).filter(Boolean);
    const segmentCount=Math.ceil(duration/3);
-   const scenes=Array.isArray(existing.script_package?.scenes)?existing.script_package.scenes:[];
-   const segments=Array.from({length:segmentCount},(_,index)=>{
-     const startSeconds=index*3;
-     const endSeconds=Math.min(duration,(index+1)*3);
-     const from=Math.floor(index*words.length/segmentCount);
-     const to=Math.floor((index+1)*words.length/segmentCount);
-     const scene=scenes.find((item:{startSeconds?:number;endSeconds?:number})=>Number(item.endSeconds)>startSeconds&&Number(item.startSeconds)<endSeconds);
-     return {
-       sequence:index+1,
-       startSeconds,
-       endSeconds,
-       durationSeconds:endSeconds-startSeconds,
-       narration:words.slice(from,to).join(" "),
-       visualPrompt:scene?.visualPrompt??"",
-       cameraMotion:scene?.cameraMotion??"Slow push-in with subtle parallax",
-       onScreenText:scene?.onScreenText??"",
-       outputStoragePath:user.id+"/"+existing.id+"/segments/segment-"+String(index+1).padStart(2,"0")+".mp4"
-     };
+   const storyboardInputs=Array.from({length:segmentCount},(_,index)=>{
+     const startSeconds=index*3,endSeconds=Math.min(duration,(index+1)*3);
+     const from=Math.floor(index*words.length/segmentCount),to=Math.floor((index+1)*words.length/segmentCount);
+     return {sequence:index+1,startSeconds,endSeconds,narration:words.slice(from,to).join(" ")};
    });
+   let storyboardResult:Awaited<ReturnType<typeof generateResearchJson>>;
+   try{
+     storyboardResult=await generateResearchJson(
+       "You are a professional visual documentary director. The approved narration is frozen. Do not change any spoken words. Return valid JSON only.",
+       JSON.stringify({
+         task:"create_scene_storyboard_from_frozen_approved_narration",
+         title:existing.title,
+         topic:existing.topic,
+         format:"vertical 9:16 short documentary",
+         scenes:storyboardInputs,
+         instructions:"Return a scenes array with exactly one scene per input. Copy sequence, startSeconds, endSeconds and narration exactly. Add visualPrompt, visualType, cameraMotion, onScreenText, audioDirection and transition. Each visual must depict the specific objects, people, setting and action in its exact narration excerpt. Use a different concrete shot/composition for adjacent scenes. Photorealistic cinematic documentary imagery; realistic UI only when narration requires it; diagrams sparingly. No generic AI backgrounds, repeated flowcharts, abstract networks, text baked into imagery, logos or watermarks."
+       }),
+       {task:"approved_script_storyboard"}
+     );
+   }catch(error){
+     return NextResponse.json({error:"The approved narration was not queued because storyboard generation failed.",details:error instanceof Error?error.message:"Unknown storyboard error."},{status:503});
+   }
+   const storyboardData=storyboardResult.data as {scenes?:Array<Record<string,unknown>>};
+   const rawStoryboard=Array.isArray(storyboardData.scenes)?storyboardData.scenes:[];
+   if(rawStoryboard.length!==segmentCount||rawStoryboard.some((scene,index)=>Number(scene.sequence)!==index+1||Number(scene.startSeconds)!==storyboardInputs[index].startSeconds||Number(scene.endSeconds)!==storyboardInputs[index].endSeconds||String(scene.narration??"")!==storyboardInputs[index].narration||!String(scene.visualPrompt??"").trim()||!String(scene.cameraMotion??"").trim())){
+     return NextResponse.json({error:"The storyboard did not preserve the approved narration exactly or returned incomplete visuals. Nothing was queued; retry approval."},{status:502});
+   }
+   const scenes=storyboardInputs.map((input,index)=>({
+     ...input,
+     visualPrompt:String(rawStoryboard[index].visualPrompt),
+     visualType:String(rawStoryboard[index].visualType??"cinematic"),
+     cameraMotion:String(rawStoryboard[index].cameraMotion),
+     onScreenText:String(rawStoryboard[index].onScreenText??""),
+     audioDirection:String(rawStoryboard[index].audioDirection??""),
+     transition:String(rawStoryboard[index].transition??"cut")
+   }));
+   const segments=scenes.map(scene=>({
+     sequence:scene.sequence,
+     startSeconds:scene.startSeconds,
+     endSeconds:scene.endSeconds,
+     durationSeconds:scene.endSeconds-scene.startSeconds,
+     narration:scene.narration,
+     visualPrompt:scene.visualPrompt,
+     visualType:scene.visualType,
+     cameraMotion:scene.cameraMotion,
+     onScreenText:scene.onScreenText,
+     outputStoragePath:user.id+"/"+existing.id+"/segments/segment-"+String(scene.sequence).padStart(2,"0")+".mp4"
+   }));
    const callbackUrl=appUrl+"/api/video-production/complete";
    if(!appUrl)return NextResponse.json({error:"NEXT_PUBLIC_APP_URL is required for the production callback."},{status:503});
    const snapshot={
@@ -237,6 +249,7 @@ VISUAL TIMING IS STRICT: Create one scene for every 3-second interval of the nar
      approved_at:new Date().toISOString(),
      approved_script_snapshot:approvedScript,
      approved_script_hash:scriptHash,
+     script_package:{...(existing.script_package??{}),scenes},
      video_segments:segments,
      video_production_status:"queued",
      video_verification:{stage:"awaiting_render",scriptHash,segmentCount}
