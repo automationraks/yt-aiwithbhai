@@ -1,0 +1,109 @@
+import path from "node:path";
+
+const IMAGE_MODEL="@cf/black-forest-labs/flux-1-schnell";
+const VISION_MODEL="@cf/meta/llama-4-scout-17b-16e-instruct";
+
+function config(){
+ const account=process.env.CLOUDFLARE_ACCOUNT_ID,token=process.env.CLOUDFLARE_API_TOKEN;
+ if(!account||!token)throw new Error("Free scene image generation is not configured. Add CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_API_TOKEN to GitHub Actions secrets.");
+ return {account,token};
+}
+async function runModel(model,input){
+ const {account,token}=config();
+ const response=await fetch(`https://api.cloudflare.com/client/v4/accounts/${account}/ai/run/${model}`,{
+  method:"POST",headers:{"authorization":`Bearer ${token}`,"content-type":"application/json"},body:JSON.stringify(input),signal:AbortSignal.timeout(180000)
+ });
+ const payload=await response.json().catch(()=>null);
+ if(!response.ok||payload?.success===false)throw new Error(`Cloudflare ${model} failed (${response.status}): ${JSON.stringify(payload?.errors??payload).slice(0,900)}`);
+ return payload?.result??payload;
+}
+function decodeImage(result){
+ const raw=result?.image??result?.data?.image??result?.images?.[0];
+ if(typeof raw!=="string"||!raw.length)throw new Error("Cloudflare image model returned no base64 image.");
+ return Buffer.from(raw.replace(/^data:image\\/[^;]+;base64,/,""),"base64");
+}
+function responseText(result){
+ if(typeof result?.response==="string")return result.response;
+ if(typeof result?.result?.response==="string")return result.result.response;
+ return JSON.stringify(result);
+}
+async function validateImage({image,narration,prompt,sequence}){
+ const base64=image.toString("base64");
+ const result=await runModel(VISION_MODEL,{messages:[
+  {role:"system",content:"You are a strict visual quality inspector for documentary video scenes. Compare the actual image with the exact narration and intended visual. Return JSON only: {\"relevant\":boolean,\"score\":number,\"reason\":string}. Score 0-100. Reject generic technology backgrounds, unrelated subjects, unreadable UI, diagrams that do not depict the narration, and images that merely share a broad topic."},
+  {role:"user",content:[
+   {type:"text",text:`Scene ${sequence}. Exact narration: ${narration}. Intended visual: ${prompt}. Does the image visibly depict the specific people, objects, setting or action required by this narration? Return relevant=true only if strongly aligned. Minimum passing score: 72.`},
+   {type:"image_url",image_url:{url:`data:image/png;base64,${base64}`}}
+  ]}
+ ],max_tokens:180,temperature:0});
+ const text=responseText(result);
+ const match=text.match(/\\{[\\s\\S]*\\}/);
+ if(!match)throw new Error("Scene visual validator returned an unreadable response: "+text.slice(0,300));
+ let verdict;
+ try{verdict=JSON.parse(match[0]);}catch{throw new Error("Scene visual validator returned invalid JSON.");}
+ if(verdict.relevant!==true||Number(verdict.score)<72)throw new Error(`Scene ${sequence} failed visual relevance validation (${verdict.score??"no score"}): ${String(verdict.reason??"Image does not match narration").slice(0,300)}`);
+ return {score:Number(verdict.score),reason:String(verdict.reason??"Relevant scene image")};
+}
+async function generateValidatedScene({prompt,negativePrompt,narration,sequence}){
+ let lastError;
+ for(let attempt=1;attempt<=2;attempt++){
+  try{
+   const result=await runModel(IMAGE_MODEL,{prompt:`${prompt}. Vertical documentary composition, photorealistic, cinematic natural lighting, clear single focal subject, detailed real-world environment, no text, no logos, no watermark. Avoid generic abstract AI imagery.`,negative_prompt:negativePrompt||"generic abstract technology, random flowchart, unrelated people, text, logo, watermark, collage",num_steps:4});
+   const image=decodeImage(result);
+   const validation=await validateImage({image,narration,prompt,sequence});
+   return {image,validation,attempt};
+  }catch(error){lastError=error;}
+ }
+ throw lastError instanceof Error?lastError:new Error("Scene image generation failed.");
+}
+
+export async function ensureSceneAssets({db,job,segments,workerId,logEvent}){
+ const {data:idea,error:ideaError}=await db.from("content_ideas").select("channel_workspace_id").eq("id",job.idea_id).eq("owner_id",job.owner_id).maybeSingle();
+ if(ideaError||!idea?.channel_workspace_id)throw new Error("Could not resolve the approved idea workspace for scene image generation.");
+ const {data:existing,error:readError}=await db.from("scene_asset_jobs").select("*").eq("owner_id",job.owner_id).eq("idea_id",job.idea_id).order("sequence",{ascending:true});
+ if(readError)throw new Error("Could not load scene asset jobs: "+readError.message);
+ const bySequence=new Map((existing??[]).map(row=>[Number(row.sequence),row]));
+ const rows=segments.map((segment,index)=>({
+  owner_id:job.owner_id,workspace_id:idea.channel_workspace_id,idea_id:job.idea_id,sequence:index+1,
+  prompt:String(segment.visualPrompt??"").trim(),negative_prompt:"generic abstract technology, unrelated objects, random flowchart, text, logos, watermark",
+  provider:"cloudflare-workers-ai",status:"queued",
+  metadata:{narration:String(segment.narration??""),cameraMotion:segment.cameraMotion??null,overlayText:segment.onScreenText??null,approvedScriptHash:job.scriptHash,source:"approved_storyboard"}
+ }));
+ if(rows.some(row=>!row.prompt||!row.metadata.narration))throw new Error("Every approved scene must have both a specific visual prompt and exact narration before image generation.");
+ const missing=rows.filter(row=>!bySequence.has(row.sequence));
+ if(missing.length){
+  const {error}=await db.from("scene_asset_jobs").upsert(missing,{onConflict:"owner_id,idea_id,sequence"});
+  if(error)throw new Error("Could not create scene image jobs: "+error.message);
+ }
+ const {data:all,error:allError}=await db.from("scene_asset_jobs").select("*").eq("owner_id",job.owner_id).eq("idea_id",job.idea_id).order("sequence",{ascending:true});
+ if(allError)throw new Error("Could not reload scene image jobs: "+allError.message);
+ if((all??[]).length!==segments.length)throw new Error("Scene image job count does not match the approved storyboard.");
+ for(const row of all??[]){
+  if(row.status==="completed"&&row.asset_storage_path)continue;
+  const segment=segments[Number(row.sequence)-1];
+  if(!segment)throw new Error("Unexpected scene image sequence "+row.sequence);
+  const {data:claimed,error:claimError}=await db.from("scene_asset_jobs").update({status:"processing",provider:"cloudflare-workers-ai",claimed_by:workerId,lease_expires_at:new Date(Date.now()+10*60*1000).toISOString(),attempts:Number(row.attempts??0)+1,updated_at:new Date().toISOString(),error_message:null})
+   .eq("id",row.id).eq("status",row.status).select("id").maybeSingle();
+  if(claimError)throw new Error("Could not claim scene "+row.sequence+": "+claimError.message);
+  if(!claimed)throw new Error("Scene "+row.sequence+" is already being generated by another worker.");
+  await logEvent(job,"scene_image_generation_started","scene_image_generation","processing","Generating a scene-specific image from the approved narration.",{sequence:row.sequence,provider:"cloudflare-workers-ai",model:IMAGE_MODEL});
+  try{
+   const prompt=String(row.prompt||segment.visualPrompt),narration=String(row.metadata?.narration||segment.narration);
+   const generated=await generateValidatedScene({prompt,negativePrompt:row.negative_prompt,narration,sequence:row.sequence});
+   const {error:uploadError}=await db.storage.from("generated-videos").upload(row.asset_storage_path||`${job.owner_id}/${job.idea_id}/scenes/scene-${String(row.sequence).padStart(2,"0")}.png`,generated.image,{contentType:"image/png",upsert:true,cacheControl:"3600"});
+   if(uploadError)throw new Error("Could not upload generated scene image: "+uploadError.message);
+   const storagePath=row.asset_storage_path||`${job.owner_id}/${job.idea_id}/scenes/scene-${String(row.sequence).padStart(2,"0")}.png`;
+   const {error:updateError}=await db.from("scene_asset_jobs").update({status:"completed",provider:"cloudflare-workers-ai",asset_storage_path:storagePath,claimed_by:null,lease_expires_at:null,error_message:null,metadata:{...(row.metadata??{}),visualValidation:generated.validation,validationAttempts:generated.attempt,model:IMAGE_MODEL,generatedAt:new Date().toISOString()},updated_at:new Date().toISOString()}).eq("id",row.id).eq("claimed_by",workerId);
+   if(updateError)throw new Error("Could not save scene image status: "+updateError.message);
+   await logEvent(job,"scene_image_generation_completed","scene_image_generation","completed","Scene image generated and passed image-to-narration relevance validation.",{sequence:row.sequence,validationScore:generated.validation.score,model:IMAGE_MODEL});
+  }catch(error){
+   const message=error instanceof Error?error.message:"Unknown scene image generation error";
+   await db.from("scene_asset_jobs").update({status:"failed",claimed_by:null,lease_expires_at:null,error_message:message.slice(0,1000),updated_at:new Date().toISOString()}).eq("id",row.id).eq("claimed_by",workerId);
+   await logEvent(job,"scene_image_generation_failed","scene_image_generation","failed","Scene image generation or visual relevance validation failed.",{sequence:row.sequence,error:message.slice(0,700)});
+   throw new Error(`Scene ${row.sequence} was not rendered because its image failed visual validation: ${message}`);
+  }
+ }
+ const {data:verified,error:verifyError}=await db.from("scene_asset_jobs").select("sequence,status,asset_storage_path").eq("owner_id",job.owner_id).eq("idea_id",job.idea_id).eq("status","completed").order("sequence",{ascending:true});
+ if(verifyError||!verified||verified.length!==segments.length||verified.some((row,index)=>Number(row.sequence)!==index+1||!row.asset_storage_path))throw new Error("Scene image validation incomplete: every scene must have one approved generated image. Rendering stopped to prevent generic fallback visuals.");
+ return verified;
+}
