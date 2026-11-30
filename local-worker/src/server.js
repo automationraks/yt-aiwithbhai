@@ -5,7 +5,7 @@ import os from "node:os";
 import {spawn} from "node:child_process";
 import {createClient} from "@supabase/supabase-js";
 import {synthesizeApprovedScript} from "./tts.js";
-import {renderSegments,muxFinal,writeSubtitles} from "./renderer.js";
+import {renderSegments,muxFinal,writeApprovedScriptSubtitles} from "./renderer.js";
 import {ensureSceneAssets} from "./scene-assets.js";
 for(const key of ["SUPABASE_URL","SUPABASE_SERVICE_ROLE_KEY","GEMINI_API_KEY"])if(!process.env[key])throw new Error("Missing environment variable "+key);
 if(!process.env.RENDER_WORKER_SECRET&&!process.env.N8N_WEBHOOK_SECRET)throw new Error("Missing RENDER_WORKER_SECRET (or legacy N8N_WEBHOOK_SECRET).");
@@ -101,7 +101,7 @@ async function processRenderJob(row){
  if(missingVisuals.length)throw new Error("Rendering stopped: generated, narration-validated images are missing for scene(s) "+missingVisuals.map(segment=>segment.sequence).join(", ")+". Generic fallback visuals are disabled for this pipeline.");
  const rendered=await renderSegments({job:{...j,segments},workDir:work,stockDir:stock,ffmpeg,ffprobe});
  await logEvent(row,"segment_render_completed","segment_rendering","completed","All video segments rendered in sequence.",{segmentCount:rendered.clips.length});
- const captionAsr=await transcribe(adjusted),srt=path.join(work,"captions.srt");await writeSubtitles(captionAsr,srt);
+ const srt=path.join(work,"captions.srt");await writeApprovedScriptSubtitles(j.approvedScript,await probe(adjusted),srt);
  const duration=await muxFinal({silent:rendered.silent,audio:adjusted,subtitles:srt,final,ffmpeg,ffprobe});
  const asr=await transcribe(final),results=[];for(let i=0;i<rendered.clips.length;i++){await upload(rendered.clips[i],segments[i].outputStoragePath);results.push({sequence:segments[i].sequence,storagePath:segments[i].outputStoragePath,status:"completed"});}
  await upload(final,j.storage.finalPath);
