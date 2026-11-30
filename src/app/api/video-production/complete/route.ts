@@ -15,10 +15,36 @@ function normalizeTranscript(value: string) {
   return value.toLocaleLowerCase().normalize("NFKC")
     .replace(/[^\p{L}\p{N}]+/gu, " ").trim().split(/\s+/).filter(Boolean);
 }
-function transcriptMatches(expected: string, actual: string) {
+function compareTranscript(expected: string, actual: string) {
   const a = normalizeTranscript(expected);
   const b = normalizeTranscript(actual);
-  return a.length > 0 && a.length === b.length && a.every((word, index) => word === b[index]);
+  if (!a.length || !b.length) return { passed: false, similarity: 0, expectedWords: a.length, recognizedWords: b.length, wordErrorRate: 1 };
+  // Word-level Levenshtein distance tolerates small ASR substitutions while
+  // still detecting omitted phrases, reordered narration and unrelated audio.
+  let previous = Array.from({ length: b.length + 1 }, (_, i) => i);
+  for (let i = 1; i <= a.length; i++) {
+    const current = [i];
+    for (let j = 1; j <= b.length; j++) {
+      current[j] = Math.min(
+        current[j - 1] + 1,
+        previous[j] + 1,
+        previous[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1)
+      );
+    }
+    previous = current;
+  }
+  const distance = previous[b.length];
+  const wordErrorRate = distance / Math.max(a.length, 1);
+  const similarity = Math.max(0, 1 - wordErrorRate);
+  const lengthRatio = b.length / a.length;
+  return {
+    passed: similarity >= 0.88 && lengthRatio >= 0.85 && lengthRatio <= 1.15,
+    similarity: Number(similarity.toFixed(4)),
+    wordErrorRate: Number(wordErrorRate.toFixed(4)),
+    expectedWords: a.length,
+    recognizedWords: b.length,
+    lengthRatio: Number(lengthRatio.toFixed(4))
+  };
 }
 
 export async function POST(request: Request) {
@@ -103,7 +129,7 @@ export async function POST(request: Request) {
 
   await logWorkflowEvent({ownerId:body.ownerId,ideaId:body.ideaId,workflow:"video_production",eventKey:"segments_uploaded",stage:"segments_uploaded",status:"completed",message:"All ordered video segments and final MP4 were uploaded; transcript verification started.",metadata:{segmentCount:receivedSegments.length,durationSeconds:Number(body.durationSeconds)||null}});
   const transcript = body.transcript;
-  const matches = transcriptMatches(approvedScript, transcript);
+  const transcriptCheck = compareTranscript(approvedScript, transcript);\n  const matches = transcriptCheck.passed;
   const { data: bucketFile } = await supabase.storage.from("generated-videos").list(
     body.ownerId + "/" + body.ideaId, { search: "final.mp4", limit: 10 }
   );
@@ -114,7 +140,7 @@ export async function POST(request: Request) {
 
   const verified = matches && safeEqual(expectedHash, body.scriptHash);
   const nextStatus = verified ? "ready" : "review_required";
-  await logWorkflowEvent({ownerId:body.ownerId,ideaId:body.ideaId,workflow:"video_production",eventKey:verified?"transcript_verified":"transcript_mismatch",stage:verified?"transcript_verified":"transcript_review_required",status:verified?"completed":"review_required",message:verified?"Final transcript exactly matches the approved narration.":"Final transcript differs from the approved narration; publishing remains blocked.",metadata:{segmentCount:expectedSegments.length,durationSeconds:Number(body.durationSeconds)||null}});
+  await logWorkflowEvent({ownerId:body.ownerId,ideaId:body.ideaId,workflow:"video_production",eventKey:verified?"transcript_verified":"transcript_mismatch",stage:verified?"transcript_verified":"transcript_review_required",status:verified?"completed":"review_required",message:verified?"Final transcript passed word-level similarity verification against the approved narration.":"Final transcript fell below the narration similarity threshold; publishing remains blocked.",metadata:{segmentCount:expectedSegments.length,durationSeconds:Number(body.durationSeconds)||null,...transcriptCheck}});
   const { error: updateError } = await supabase.from("content_ideas").update({
     video_production_status: nextStatus,
     video_transcript: transcript,
@@ -142,7 +168,7 @@ export async function POST(request: Request) {
       ? "The final video was stored securely and its transcript matches the approved script."
       : "The final transcript differs from the approved narration. The video is blocked from publishing until reviewed.",
     resource_type: "content_idea", resource_id: body.ideaId,
-    metadata: { status: nextStatus, transcriptMatchesApprovedScript: matches }
+    metadata: { status: nextStatus, transcriptMatchesApprovedScript: matches, transcriptSimilarity: transcriptCheck.similarity, transcriptWordErrorRate: transcriptCheck.wordErrorRate }
   });
-  return NextResponse.json({ ok: true, status: nextStatus, transcriptMatchesApprovedScript: matches });
+  return NextResponse.json({ ok: true, status: nextStatus, transcriptMatchesApprovedScript: matches, transcriptSimilarity: transcriptCheck.similarity, transcriptWordErrorRate: transcriptCheck.wordErrorRate });
 }

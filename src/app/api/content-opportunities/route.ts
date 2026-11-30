@@ -7,6 +7,40 @@ import { getActiveWorkspace } from "@/lib/workspaces/context";
 export const runtime="nodejs";export const dynamic="force-dynamic";
 type OpportunityVideoRef={videoId:string;title:string;description:string;publishedAt:string|null;views:number|null;url:string;channel:string;channelUrl:string|null;platform:"youtube"};
 type OpportunityInstagramRef={mediaId:string;username:string;title:string;caption:string;url:string;publishedAt:string|null;mediaType:string|null;productType:string|null;likes:number|null;comments:number|null;platform:"instagram"};
+
+function narrationWords(value:string){
+ return String(value??"").normalize("NFKC").toLocaleLowerCase().replace(/[^\p{L}\p{N}]+/gu," ").trim().split(/\s+/).filter(Boolean);
+}
+async function createNarrationStoryboard(args:{title:string;topic:string;narration:string;duration:number;task:string}){
+ const count=Math.ceil(args.duration/3);
+ const slots=Array.from({length:count},(_,i)=>({sequence:i+1,startSeconds:i*3,endSeconds:Math.min(args.duration,(i+1)*3)}));
+ const generated=await generateResearchJson(
+  "You are a precision documentary storyboard editor. The approved narration is immutable. Return valid JSON only.",
+  JSON.stringify({task:"split_frozen_narration_into_semantic_visual_scenes",title:args.title,topic:args.topic,durationSeconds:args.duration,sceneSlots:slots,approvedNarration:args.narration,instructions:[
+   "Create exactly one scene for each supplied 3-second time slot.",
+   "Split narration at natural sentence, clause or idea boundaries; never split mid-phrase just to equalize word counts.",
+   "Each scene narration must be a contiguous, verbatim excerpt from the approved narration. Do not paraphrase, reorder, omit, repeat or add words.",
+   "Joining all scene narration excerpts in sequence must reproduce the entire approved narration exactly and in order.",
+   "Keep each excerpt short enough to be spoken naturally within its 3-second slot. If it cannot fit, fail rather than rewrite it.",
+   "For each scene add visualPrompt, visualType, cameraMotion, onScreenText, audioDirection and transition.",
+   "The visualPrompt must depict the specific objects, people, place, action or system described by that exact excerpt, not just the broad topic.",
+   "Vary real-world settings, shot sizes and camera angles between adjacent scenes. Use photorealistic vertical 9:16 documentary visuals. Diagrams and UI only when the narration specifically calls for them. No text baked into images, logos or watermarks."
+  ]}),
+  {task:args.task}
+ );
+ const raw=(generated.data as {scenes?:Array<Record<string,unknown>>}).scenes;
+ if(!Array.isArray(raw)||raw.length!==count)throw new Error("Storyboard must contain exactly "+count+" scenes.");
+ const scenes=raw.map((scene,i)=>{
+  const slot=slots[i],narration=String(scene.narration??"").trim();
+  if(Number(scene.sequence)!==slot.sequence||Number(scene.startSeconds)!==slot.startSeconds||Number(scene.endSeconds)!==slot.endSeconds||!narration||!String(scene.visualPrompt??"").trim()||!String(scene.cameraMotion??"").trim())throw new Error("Storyboard scene "+(i+1)+" has invalid timing, narration or visual direction.");
+  return {...slot,narration,visualPrompt:String(scene.visualPrompt),visualType:String(scene.visualType??"cinematic"),cameraMotion:String(scene.cameraMotion),onScreenText:String(scene.onScreenText??""),audioDirection:String(scene.audioDirection??""),transition:String(scene.transition??"cut")};
+ });
+ const expected=narrationWords(args.narration),actual=narrationWords(scenes.map(scene=>scene.narration).join(" "));
+ if(expected.length!==actual.length||expected.some((word,i)=>word!==actual[i]))throw new Error("Storyboard narration excerpts must cover the approved script exactly once, in the original order.");
+ if(scenes.some(scene=>narrationWords(scene.narration).length>16))throw new Error("A storyboard scene contains too much narration for its 3-second slot.");
+ return {scenes,provider:generated.provider,model:generated.model,usage:generated.usage,fallbackUsed:generated.fallbackUsed};
+}
+
 const system = `You are a senior short-form documentary director, technical storyteller and visual production designer for AIWithBh@i. Audience: software engineers, architects and IT professionals. Focus on practical AI system design, LLM architecture, RAG, agents, model serving, production reliability, security, evaluation and enterprise use cases across retail, healthcare, airlines, banking, finance and logistics. Return JSON only: {ideas:[{title,hook,industry,topic,format,language,audience,problem,architectureAngle,outline:[...],differentiation,whyNow,opportunityScore,sourceVideoIds:[...],sourceInstagramIds:[...],scriptPackage:{complexity,estimatedDurationSeconds,script,voiceover,instagramCaption,hashtags,youtubeTitle,youtubeDescription,videoStyle}}]}. Generate 6-10 original ideas, each citing at least one supplied YouTube video or Instagram post when relevant. Use only supplied IDs and never invent reference links or facts. Do not copy competitor titles. Prefer case-study-first scenario explainers with specific business context, real consequences, trade-offs and a clear payoff. Avoid generic news and shallow listicles.
 
 NARRATION: Produce one natural Indian English voiceover of 30-60 seconds. Start with a compelling 1-2 second hook, explain one clear story, and end with a concise takeaway/CTA. The narration must be coherent when read aloud. Keep technical claims accurate and avoid unsupported statistics.
@@ -112,21 +146,8 @@ Do not generate a storyboard or visual prompts in this step. The approved narrat
    const voiceover=String(rawPkg.voiceover??rawPkg.script??"").trim();
    if(voiceover.length<80)return NextResponse.json({error:"AI returned an incomplete narration. No changes were saved."},{status:502});
    const duration=Math.max(30,Math.min(60,Math.round(Number(rawPkg.estimatedDurationSeconds)||Number(idea.target_duration_seconds)||42)));
-   const words=voiceover.split(/\s+/).filter(Boolean);const count=Math.ceil(duration/3);
-   const storyboardInputs=Array.from({length:count},(_,i)=>{
-    const startSeconds=i*3,endSeconds=Math.min(duration,(i+1)*3);
-    const from=Math.floor(i*words.length/count),to=Math.floor((i+1)*words.length/count);
-    return {sequence:i+1,startSeconds,endSeconds,narration:words.slice(from,to).join(" ")};
-   });
-   const storyboardPrompt=`The narration is already written and frozen. Do NOT rewrite, paraphrase, shorten or add spoken words. Create a visually specific storyboard only. Return JSON only with a scenes array containing exactly ${count} objects. Copy each input scene's sequence, startSeconds, endSeconds and narration EXACTLY. Add visualPrompt, visualType, cameraMotion, onScreenText, audioDirection and transition. Each visualPrompt must depict the concrete nouns, people, objects, setting and action in that scene's exact narration, not merely the broad topic. Describe one clear cinematic shot with subject, environment, action, camera framing, lighting and focal point. Use varied compositions and visual types across adjacent scenes: real-world cinematic, close-up, human, product UI, terminal, datacenter, dashboard, data animation or comparison. Use diagrams sparingly. Avoid generic AI backgrounds, repeated abstract networks, flowcharts, text baked into imagery, logos and watermarks. Vertical 9:16 premium documentary style.`;
-   const storyboard=await generateResearchJson(storyboardPrompt,JSON.stringify({topic:idea.topic,durationSeconds:duration,scenes:storyboardInputs}));
-   const storyboardData=storyboard.data as Record<string,unknown>;
-   const rawScenes=Array.isArray(storyboardData.scenes)?storyboardData.scenes as Array<Record<string,unknown>>:[];
-   if(rawScenes.length!==count||rawScenes.some((scene,i)=>!String(scene.visualPrompt??"").trim()||!String(scene.cameraMotion??"").trim()||String(scene.narration??"")!==storyboardInputs[i].narration))return NextResponse.json({error:"AI returned an incomplete storyboard or changed the frozen narration. No changes were saved."},{status:502});
-   const scenes=storyboardInputs.map((input,i)=>{
-    const src=rawScenes[i];
-    return {...input,visualPrompt:String(src.visualPrompt),visualType:String(src.visualType??"cinematic"),cameraMotion:String(src.cameraMotion),onScreenText:String(src.onScreenText??""),audioDirection:String(src.audioDirection??""),transition:String(src.transition??"cut")};
-   });
+   const storyboard=await createNarrationStoryboard({title:String(pkg.title??idea.title),topic:String(pkg.topic??idea.topic),narration:voiceover,duration,task:"approved_script_storyboard"});
+   const scenes=storyboard.scenes;
    generated={...generated,provider:storyboard.provider,model:storyboard.model,fallbackUsed:generated.fallbackUsed||storyboard.fallbackUsed,usage:{inputTokens:generated.usage.inputTokens+storyboard.usage.inputTokens,outputTokens:generated.usage.outputTokens+storyboard.usage.outputTokens,totalTokens:generated.usage.totalTokens+storyboard.usage.totalTokens,estimatedCostUsd:generated.usage.estimatedCostUsd+storyboard.usage.estimatedCostUsd,costIsEstimate:true,durationMs:generated.usage.durationMs+storyboard.usage.durationMs}};
    const script_package={complexity:String(rawPkg.complexity??"medium"),estimatedDurationSeconds:duration,script:String(rawPkg.script??voiceover),voiceover,scenes,_revisionMetadata:{title:String(pkg.title??idea.title).slice(0,220),hook:String(pkg.hook??idea.hook).slice(0,700),outline:Array.isArray(pkg.outline)?pkg.outline.slice(0,12):idea.outline,topic:String(pkg.topic??idea.topic).slice(0,180)},instagramCaption:String(rawPkg.instagramCaption??""),hashtags:Array.isArray(rawPkg.hashtags)?rawPkg.hashtags.filter((x):x is string=>typeof x==="string").slice(0,15):[],youtubeTitle:String(rawPkg.youtubeTitle??pkg.title??idea.title),youtubeDescription:String(rawPkg.youtubeDescription??""),videoStyle:String(rawPkg.videoStyle??"Premium technology documentary, vertical 9:16")};
    // Preserve the previous finished MP4 before the revision clears the active preview pointer.
@@ -192,44 +213,14 @@ Do not generate a storyboard or visual prompts in this step. The approved narrat
    if(currentProductionStatus==="ready"&&existing.approved_script_hash===scriptHash)
      return NextResponse.json({error:"This exact script has already been approved and rendered. Regenerate the content first if you want a new video."},{status:409});
    const duration=Math.max(30,Math.min(60,Number(existing.target_duration_seconds)||45));
-   const words=approvedScript.split(/\\s+/).filter(Boolean);
-   const segmentCount=Math.ceil(duration/3);
-   const storyboardInputs=Array.from({length:segmentCount},(_,index)=>{
-     const startSeconds=index*3,endSeconds=Math.min(duration,(index+1)*3);
-     const from=Math.floor(index*words.length/segmentCount),to=Math.floor((index+1)*words.length/segmentCount);
-     return {sequence:index+1,startSeconds,endSeconds,narration:words.slice(from,to).join(" ")};
-   });
-   let storyboardResult:Awaited<ReturnType<typeof generateResearchJson>>;
+   let storyboardResult:Awaited<ReturnType<typeof createNarrationStoryboard>>;
    try{
-     storyboardResult=await generateResearchJson(
-       "You are a professional visual documentary director. The approved narration is frozen. Do not change any spoken words. Return valid JSON only.",
-       JSON.stringify({
-         task:"create_scene_storyboard_from_frozen_approved_narration",
-         title:existing.title,
-         topic:existing.topic,
-         format:"vertical 9:16 short documentary",
-         scenes:storyboardInputs,
-         instructions:"Return a scenes array with exactly one scene per input. Copy sequence, startSeconds, endSeconds and narration exactly. Add visualPrompt, visualType, cameraMotion, onScreenText, audioDirection and transition. Each visual must depict the specific objects, people, setting and action in its exact narration excerpt. Use a different concrete shot/composition for adjacent scenes. Photorealistic cinematic documentary imagery; realistic UI only when narration requires it; diagrams sparingly. No generic AI backgrounds, repeated flowcharts, abstract networks, text baked into imagery, logos or watermarks."
-       }),
-       {task:"approved_script_storyboard"}
-     );
+     storyboardResult=await createNarrationStoryboard({title:existing.title,topic:existing.topic,narration:approvedScript,duration,task:"approved_script_storyboard"});
    }catch(error){
-     return NextResponse.json({error:"The approved narration was not queued because storyboard generation failed.",details:error instanceof Error?error.message:"Unknown storyboard error."},{status:503});
+     return NextResponse.json({error:"The approved narration was not queued because a narration-aligned storyboard could not be created.",details:error instanceof Error?error.message:"Unknown storyboard error."},{status:503});
    }
-   const storyboardData=storyboardResult.data as {scenes?:Array<Record<string,unknown>>};
-   const rawStoryboard=Array.isArray(storyboardData.scenes)?storyboardData.scenes:[];
-   if(rawStoryboard.length!==segmentCount||rawStoryboard.some((scene,index)=>Number(scene.sequence)!==index+1||Number(scene.startSeconds)!==storyboardInputs[index].startSeconds||Number(scene.endSeconds)!==storyboardInputs[index].endSeconds||String(scene.narration??"")!==storyboardInputs[index].narration||!String(scene.visualPrompt??"").trim()||!String(scene.cameraMotion??"").trim())){
-     return NextResponse.json({error:"The storyboard did not preserve the approved narration exactly or returned incomplete visuals. Nothing was queued; retry approval."},{status:502});
-   }
-   const scenes=storyboardInputs.map((input,index)=>({
-     ...input,
-     visualPrompt:String(rawStoryboard[index].visualPrompt),
-     visualType:String(rawStoryboard[index].visualType??"cinematic"),
-     cameraMotion:String(rawStoryboard[index].cameraMotion),
-     onScreenText:String(rawStoryboard[index].onScreenText??""),
-     audioDirection:String(rawStoryboard[index].audioDirection??""),
-     transition:String(rawStoryboard[index].transition??"cut")
-   }));
+   const scenes=storyboardResult.scenes;
+   const segmentCount=scenes.length;
    const segments=scenes.map(scene=>({
      sequence:scene.sequence,
      startSeconds:scene.startSeconds,
