@@ -97,6 +97,8 @@ async function processRenderJob(row){
   const segment=segments.find(x=>x.sequence===asset.sequence);
   if(segment)segment.visualAssetPath=local;
  }
+ const missingVisuals=segments.filter(segment=>!segment.visualAssetPath);
+ if(missingVisuals.length)throw new Error("Rendering stopped: generated, narration-validated images are missing for scene(s) "+missingVisuals.map(segment=>segment.sequence).join(", ")+". Generic fallback visuals are disabled for this pipeline.");
  const rendered=await renderSegments({job:{...j,segments},workDir:work,stockDir:stock,ffmpeg,ffprobe});
  await logEvent(row,"segment_render_completed","segment_rendering","completed","All video segments rendered in sequence.",{segmentCount:rendered.clips.length});
  const captionAsr=await transcribe(adjusted),srt=path.join(work,"captions.srt");await writeSubtitles(captionAsr,srt);
