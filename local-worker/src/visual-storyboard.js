@@ -24,8 +24,8 @@ function chooseScene(segment,index,previousKind=null){
  if(/dashboard|analytics|metric|kpi|conversion|revenue|latency|accuracy|score|chart/.test(s))return "dashboard";
  if(/code|api|json|query|sql|terminal|developer|function|token/.test(s))return "terminal";
  if(/server|datacenter|data center|gpu|model serving|inference|cloud|compute/.test(s))return "datacenter";
- if(/customer|user|doctor|banker|driver|operator|engineer|person|human|support/.test(s))return "human";
  if(/mobile|phone|app|screen|interface|ui|website|checkout|product page/.test(s))return "product";
+ if(/customer|user|doctor|banker|driver|operator|engineer|person|human|support/.test(s))return "human";
  if(/before|after|problem|failure|risk|fraud|attack|bottleneck|slow|manual/.test(s))return "comparison";
  if(/flow|pipeline|step|stage|process|sequence|orchestrat|workflow/.test(s))return "timeline";
  if(/vector|embedding|retrieval|search|similarity|cluster|data|stream|event/.test(s))return "datastream";
