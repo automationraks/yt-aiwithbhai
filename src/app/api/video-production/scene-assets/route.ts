@@ -38,7 +38,7 @@ export async function POST(request: Request) {
  if (approvedNarration.length < 80) return NextResponse.json({ error: "The approved narration is too short or missing." }, { status: 409 });
  const script = idea.script_package ?? {};
  const duration = Math.max(30, Math.min(60, Math.round(Number(script.estimatedDurationSeconds) || 42)));
- const words = approvedNarration.split(/\\s+/).filter(Boolean);
+ const words = approvedNarration.split(/\s+/).filter(Boolean);
  const count = Math.ceil(duration / 3);
  const storyboardInputs = Array.from({ length: count }, (_, i) => {
   const from = Math.floor(i * words.length / count), to = Math.floor((i + 1) * words.length / count);
