@@ -3,85 +3,86 @@ import path from "node:path";
 import sharp from "sharp";
 
 const esc = value => String(value ?? "").replace(/[&<>"]/g, ch => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;" }[ch]));
-const wrap = (value, max = 24, limit = 3) => {
+const clean = value => String(value ?? "").replace(/[^\p{L}\p{N} .,:!?+%/()-]/gu, "").trim();
+const wrap = (value, max = 22, limit = 3) => {
   const out=[]; let line="";
-  for (const word of String(value ?? "").split(/\s+/)) {
+  for (const word of clean(value).split(/\s+/)) {
     if ((line+" "+word).trim().length > max && line) { out.push(line); line=word; }
     else line=(line+" "+word).trim();
   }
   if(line)out.push(line);
   return out.slice(0,limit);
 };
-const classify = text => {
-  const s=String(text??"").toLowerCase();
-  if(/rerank|ranker|scor|pricing|inventory|personaliz/.test(s))return "ranking";
-  if(/embedding|vector|multimodal|multi-modal|image.*text|semantic/.test(s))return "embedding";
-  if(/nearest|ann |retriev|candidate|similarity|vector search/.test(s))return "retrieval";
-  if(/cache|edge|cdn|latency|deliver/.test(s))return "delivery";
-  if(/search|e-commerce|ecommerce|product|retail|keyword/.test(s))return "retail";
-  if(/agent|workflow|tool call|orchestrat/.test(s))return "agent";
-  if(/model|neural|training|inference|llm|transformer/.test(s))return "model";
-  return "architecture";
-};
-const palette={bg:"#07111f",panel:"#10243a",panel2:"#142d48",cyan:"#43d9f5",blue:"#6597ff",purple:"#b58cff",green:"#5ee0ad",amber:"#ffc66d",muted:"#9bb2c9",white:"#f4f8ff"};
-function textBlock(value,x,y,size=22,color=palette.white,weight=600){return wrap(value,25,2).map((line,i)=>`<text x="${x}" y="${y+i*30}" font-size="${size}" fill="${color}" font-weight="${weight}">${esc(line)}</text>`).join("");}
-function card(x,y,w,h,label,detail,color=palette.cyan,active=false){
- return `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="22" fill="${palette.panel}" stroke="${color}" stroke-width="${active?4:2}" opacity="${active?1:.92}"/><rect x="${x+18}" y="${y+18}" width="9" height="${h-36}" rx="5" fill="${color}"/>${textBlock(label,x+42,y+48,23,palette.white,700)}${textBlock(detail,x+42,y+88,17,palette.muted,500)}`;
+const palette={bg:"#07111f",panel:"#10243a",panel2:"#183653",cyan:"#43d9f5",blue:"#6597ff",purple:"#b58cff",green:"#5ee0ad",amber:"#ffc66d",muted:"#9bb2c9",white:"#f4f8ff",red:"#ff7185"};
+const text=(value,x,y,size=28,color=palette.white,weight=650,anchor="start")=>wrap(value,25,2).map((line,i)=>`<text x="${x}" y="${y+i*size*1.18}" text-anchor="${anchor}" font-size="${size}" fill="${color}" font-weight="${weight}">${esc(line)}</text>`).join("");
+const rounded=(x,y,w,h,fill=palette.panel,stroke=palette.blue,opacity=1)=>`<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="26" fill="${fill}" stroke="${stroke}" stroke-width="2" opacity="${opacity}"/>`;
+const circle=(x,y,r,fill,opacity=1)=>`<circle cx="${x}" cy="${y}" r="${r}" fill="${fill}" opacity="${opacity}"/>`;
+const line=(x1,y1,x2,y2,color=palette.cyan,width=5,opacity=1)=>`<path d="M${x1} ${y1} L${x2} ${y2}" fill="none" stroke="${color}" stroke-width="${width}" stroke-linecap="round" opacity="${opacity}"/>`;
+
+function chooseScene(segment,index){
+ const s=[segment.visualPrompt,segment.narration,segment.onScreenText].join(" ").toLowerCase();
+ if(/dashboard|analytics|metric|kpi|conversion|revenue|latency|accuracy|score|chart/.test(s))return "dashboard";
+ if(/code|api|json|query|sql|terminal|developer|function|token/.test(s))return "terminal";
+ if(/server|datacenter|data center|gpu|model serving|inference|cloud|compute/.test(s))return "datacenter";
+ if(/customer|user|doctor|banker|driver|operator|engineer|person|human|support/.test(s))return "human";
+ if(/mobile|phone|app|screen|interface|ui|website|checkout|product page/.test(s))return "product";
+ if(/before|after|problem|failure|risk|fraud|attack|bottleneck|slow|manual/.test(s))return "comparison";
+ if(/flow|pipeline|step|stage|process|sequence|orchestrat|workflow/.test(s))return "timeline";
+ if(/vector|embedding|retrieval|search|similarity|cluster|data|stream|event/.test(s))return "datastream";
+ return ["human","product","dashboard","datacenter","terminal","comparison","datastream","timeline"][index%8];
 }
-function diagram(kind,p){
- const pulse=(p*6)%1, dotX=120+760*pulse;
- if(kind==="retail")return `
- ${card(55,260,420,180,"KEYWORD SEARCH","Text match only",palette.amber,p<.25)}
- ${card(605,260,420,180,"VISUAL INTENT","Find by look + meaning",palette.green,p>=.25)}
- <path d="M475 350 H590" stroke="${palette.cyan}" stroke-width="8" stroke-linecap="round"/><path d="M570 330 L595 350 L570 370" fill="none" stroke="${palette.cyan}" stroke-width="8"/>
- ${card(140,590,800,210,"RELEVANT PRODUCTS","Image • description • user intent",palette.purple,p>.55)}
- <circle cx="${dotX}" cy="920" r="13" fill="${palette.cyan}"/><path d="M120 920 H960" stroke="${palette.muted}" stroke-width="3" opacity=".5"/>`;
- if(kind==="embedding")return `
- ${card(65,250,430,175,"PRODUCT IMAGE","Pixels → visual features",palette.blue,p<.35)}
- ${card(585,250,430,175,"PRODUCT TEXT","Description → language features",palette.purple,p<.65)}
- <path d="M280 440 V535 H540 M800 440 V535 H540 V585" fill="none" stroke="${palette.cyan}" stroke-width="6"/>
- ${card(190,610,700,190,"SHARED VECTOR SPACE","Image and text become comparable vectors",palette.green,p>.55)}
- <g transform="translate(540 900)"><circle r="100" fill="none" stroke="${palette.blue}" stroke-width="3"/><ellipse rx="100" ry="38" fill="none" stroke="${palette.purple}" stroke-width="3" transform="rotate(45)"/><ellipse rx="100" ry="38" fill="none" stroke="${palette.cyan}" stroke-width="3" transform="rotate(-45)"/><circle cx="${Math.cos(p*6.28)*55}" cy="${Math.sin(p*6.28)*35}" r="13" fill="${palette.green}"/></g>`;
- if(kind==="retrieval")return `
- ${card(55,245,300,150,"QUERY VECTOR","User intent",palette.cyan,p<.3)}
- <path d="M355 320 H455" stroke="${palette.cyan}" stroke-width="7"/><path d="M435 300 L460 320 L435 340" fill="none" stroke="${palette.cyan}" stroke-width="7"/>
- ${card(465,245,555,150,"ANN INDEX","Search millions of vectors",palette.blue,p>.2)}
- <g>${Array.from({length:18},(_,i)=>{const x=125+(i%6)*165,y=570+Math.floor(i/6)*125,active=i===Math.floor(p*18);return `<circle cx="${x}" cy="${y}" r="${active?31:20}" fill="${active?palette.green:palette.panel2}" stroke="${active?palette.green:palette.blue}" stroke-width="3"/>`;}).join("")}</g>
- <path d="M540 405 V510" stroke="${palette.purple}" stroke-width="6"/><text x="540" y="1010" text-anchor="middle" font-size="25" fill="${palette.green}" font-weight="700">TOP-K CANDIDATES</text>`;
- if(kind==="ranking")return `
- ${card(55,245,970,135,"RETRIEVED CANDIDATES","A shortlist enters the ranking model",palette.blue,p<.3)}
- ${["USER CONTEXT","INVENTORY","PRICE SIGNAL"].map((x,i)=>card(65+i*330,475,290,155,x,["Preferences + clicks","Stock availability","Value + margin"][i],[palette.cyan,palette.green,palette.amber][i],p>.2+i*.18)).join("")}
- <path d="M210 640 V740 H540 M540 640 V740 M870 640 V740" fill="none" stroke="${palette.purple}" stroke-width="5"/>
- ${card(180,760,720,155,"NEURAL RERANKER","Score, sort and return the best matches",palette.purple,p>.6)}
- `;
- if(kind==="delivery")return `
- ${card(65,265,390,180,"ORIGIN SERVICE","Full ranking system",palette.blue,p<.3)}
- ${card(625,265,390,180,"EDGE CACHE","Nearby cached response",palette.green,p>.3)}
- <path d="M455 355 H610" stroke="${palette.cyan}" stroke-width="7"/><path d="M590 335 L615 355 L590 375" fill="none" stroke="${palette.cyan}" stroke-width="7"/>
- ${card(190,600,700,190,"FAST RESPONSE","Serve results close to the user",palette.amber,p>.55)}
- <path d="M540 455 V580" stroke="${palette.green}" stroke-width="6"/><circle cx="${540+Math.sin(p*6.28)*120}" cy="900" r="18" fill="${palette.cyan}"/><path d="M250 900 H830" stroke="${palette.muted}" stroke-width="3" opacity=".5"/>`;
- if(kind==="agent")return `
- ${["PLAN","TOOL","OBSERVE","ACT"].map((x,i)=>{const xx=45+i*260;return card(xx,450,230,190,x,["Break down task","Call API / DB","Read result","Choose next step"][i],[palette.cyan,palette.blue,palette.purple,palette.green][i],Math.floor(p*4)===i);}).join("")}
- <path d="M275 545 H300 M535 545 H560 M795 545 H820" stroke="${palette.cyan}" stroke-width="7"/><path d="M800 525 L825 545 L800 565" fill="none" stroke="${palette.cyan}" stroke-width="7"/>
- <text x="540" y="820" text-anchor="middle" font-size="26" fill="${palette.muted}">FEEDBACK LOOP</text>`;
- return `
- ${card(70,265,410,180,"INPUT","Signals and context",palette.cyan,p<.25)}
- ${card(600,265,410,180,"PROCESS","Model / system logic",palette.purple,p>.25&&p<.7)}
- <path d="M480 355 H585" stroke="${palette.cyan}" stroke-width="7"/><path d="M565 335 L590 355 L565 375" fill="none" stroke="${palette.cyan}" stroke-width="7"/>
- ${card(190,625,700,180,"OUTPUT","Measured result and feedback",palette.green,p>.7)}
- <path d="M805 445 V570 H540 V610" fill="none" stroke="${palette.green}" stroke-width="5"/>`;
+function dashboard(p,headline,detail){
+ const bars=[.35,.55,.42,.74,.62,.9,.78,.98];
+ return `${rounded(48,300,984,790,"#0c1d30",palette.blue)}${text("LIVE SYSTEM METRICS",95,370,24,palette.cyan)}${["+28%","94.8%","120ms"].map((v,i)=>rounded(85+i*310,420,275,170,palette.panel,[palette.green,palette.purple,palette.amber][i])).join("")}${["+28%","94.8%","120ms"].map((v,i)=>text(v,115+i*310,505,44,[palette.green,palette.purple,palette.amber][i])).join("")}${["CONVERSION","MATCH QUALITY","P95 LATENCY"].map((v,i)=>text(v,115+i*310,555,17,palette.muted)).join("")}${rounded(85,640,900,360,palette.panel2,palette.panel2)}${bars.map((v,i)=>`<rect x="${140+i*105}" y="${940-v*220}" width="48" height="${v*220}" rx="12" fill="${i===Math.floor(p*bars.length)?palette.green:palette.blue}" opacity=".9"/>`).join("")}${line(130,950,950,950,palette.muted,2,.4)}${text(headline,540,1080,30,palette.white,700,"middle")}`;
+}
+function terminal(p,headline,detail){
+ const rows=["POST /v1/recommendations","{ user_id: 4821, context: 'running shoes' }","embed(query) → vector[1536]","retrieve(top_k=100) → candidates","rerank(candidates, context)","return ranked_results"];
+ return `${rounded(55,320,970,800,"#081522","#294d70")}${rounded(55,320,970,92,"#183653","#183653")}${[0,1,2].map(i=>circle(100+i*42,366,11,[palette.red,palette.amber,palette.green][i])).join("")}${text("SYSTEM TRACE  /  REQUEST 00841",205,378,22,palette.white)}${rows.map((r,i)=>`<rect x="92" y="${470+i*88}" width="890" height="66" rx="12" fill="${i===Math.floor(p*rows.length)? "#214a62":"#10243a"}" opacity=".95"/>${text(String(i+1).padStart(2,"0"),125,512+i*88,20,palette.cyan)}${text(r,185,512+i*88,20,i===Math.floor(p*rows.length)?palette.green:palette.white,550)}`).join("")}${text(headline,540,1200,30,palette.white,700,"middle")}${text(detail,540,1250,20,palette.muted,500,"middle")}`;
+}
+function datacenter(p,headline,detail){
+ return `${[0,1,2,3].map(i=>{const x=100+i*230;return `${rounded(x,480,175,520,"#10243a","#315778")}${Array.from({length:5},(_,j)=>`<rect x="${x+22}" y="${520+j*86}" width="130" height="62" rx="10" fill="#0a1726" stroke="#315778"/>${[0,1,2].map(k=>circle(x+42+k*32,550+j*86,6,(i+j+k+Math.floor(p*8))%3===0?palette.green:palette.cyan,.9)).join("")}`).join("")}`).join("")}${Array.from({length:22},(_,i)=>{const x=120+(i*83)%850,y=350+((i*137)%850);return circle(x,y,3+(i%3),i%2?palette.cyan:palette.purple,.3+((p+i*.11)%0.6));}).join("")}${text("COMPUTE IN MOTION",540,1160,36,palette.white,700,"middle")}${text(headline,540,1230,26,palette.cyan,650,"middle")}`;
+}
+function human(p,headline,detail){
+ const pulse=1+Math.sin(p*6.28)*.04;
+ return `${circle(540,570,175,"#193b58")}${circle(540,500,78,"#d6e6f4")}${rounded(405,600,270,410,"#234b6a","#5c91bb")}${rounded(90,420,290,210,palette.panel,palette.cyan)}${text("REAL-WORLD SIGNAL",235,485,22,palette.cyan,700,"middle")}${text(detail,235,545,20,palette.white,550,"middle")}${rounded(700,610,285,240,palette.panel,palette.purple)}${text("AI SYSTEM",842,680,24,palette.purple,700,"middle")}${text(headline,842,745,20,palette.white,600,"middle")}${line(380,690,405,690,palette.cyan,6)}${line(675,690,700,690,palette.purple,6)}${circle(540,570,190,"none",0)}${`<circle cx="540" cy="570" r="${175*pulse}" fill="none" stroke="${palette.cyan}" stroke-width="5" opacity=".35"/>`}`;
+}
+function product(p,headline,detail){
+ return `${rounded(300,300,480,950,"#111d2c","#7593b2")}${rounded(325,350,430,850,"#f1f5fa","#f1f5fa")}${rounded(350,390,380,250,"#d7e5f2","#d7e5f2")}${circle(540,515,78,"#8ca8c2")}${text("PRODUCT EXPERIENCE",540,710,22,"#183653",700,"middle")}${text(headline,540,790,27,"#10243a",700,"middle")}${text(detail,540,865,19,"#38536d",550,"middle")}${[0,1,2].map(i=>rounded(360,930+i*78,360,58,i===Math.floor(p*3)?"#c4f2e2":"#e1eaf2","#c4d2df")).join("")}${rounded(360,1175,360,65,"#183653","#183653")}${text("CONTINUE",540,1218,21,palette.white,700,"middle")}`;
+}
+function comparison(p,headline,detail){
+ return `${rounded(55,360,455,650,"#351f2b",palette.red)}${rounded(570,360,455,650,"#12372f",palette.green)}${text("BEFORE",280,440,30,palette.red,700,"middle")}${text("AFTER",795,440,30,palette.green,700,"middle")}${Array.from({length:5},(_,i)=>`<rect x="110" y="${520+i*82}" width="${270+(i%2)*70}" height="28" rx="14" fill="#b65b70" opacity=".6"/>`).join("")}${Array.from({length:5},(_,i)=>`<rect x="625" y="${520+i*82}" width="${310-(i%2)*30}" height="28" rx="14" fill="#4fc69b" opacity=".8"/>`).join("")}${text("MANUAL + SLOW",280,980,22,palette.white,600,"middle")}${text("AUTOMATED + FAST",795,980,22,palette.white,600,"middle")}${text(headline,540,1150,32,palette.white,700,"middle")}${text(detail,540,1210,20,palette.muted,500,"middle")}`;
+}
+function datastream(p,headline,detail){
+ return `${Array.from({length:34},(_,i)=>{const x=90+(i*127)%900,y=420+((i*173)%700),r=8+(i%5)*3;return `${line(x,y,x+((i%3)-1)*75,y+100+(i%4)*22,i%2?palette.blue:palette.purple,2,.5)}${circle(x+Math.sin(p*6.28+i)*18,y+Math.cos(p*6.28+i)*22,r,i%3===0?palette.green:palette.cyan,.8)}`;}).join("")}${rounded(210,930,660,190,"#10243a",palette.purple)}${text("SIGNAL → CONTEXT → DECISION",540,1010,29,palette.white,700,"middle")}${text(headline,540,1080,24,palette.cyan,600,"middle")}${text(detail,540,1160,20,palette.muted,500,"middle")}`;
+}
+function timeline(p,headline,detail){
+ const labels=["INGEST","UNDERSTAND","DECIDE","DELIVER"];
+ return `${labels.map((v,i)=>{const x=130+i*275,active=i<=Math.floor(p*4);return `${circle(x,690,68,active?palette.cyan:palette.panel2,1)}${text(String(i+1),x,702,34,active?palette.bg:palette.white,800,"middle")}${text(v,x,820,19,active?palette.green:palette.muted,700,"middle")}${i<3?line(x+75,690,x+200,690,palette.blue,7,.65):""}`;}).join("")}${rounded(115,940,850,210,palette.panel,palette.blue)}${text(headline,540,1020,30,palette.white,700,"middle")}${text(detail,540,1080,21,palette.muted,550,"middle")}`;
+}
+function sceneBody(kind,p,headline,detail){
+ if(kind==="dashboard")return dashboard(p,headline,detail);
+ if(kind==="terminal")return terminal(p,headline,detail);
+ if(kind==="datacenter")return datacenter(p,headline,detail);
+ if(kind==="human")return human(p,headline,detail);
+ if(kind==="product")return product(p,headline,detail);
+ if(kind==="comparison")return comparison(p,headline,detail);
+ if(kind==="datastream")return datastream(p,headline,detail);
+ return timeline(p,headline,detail);
 }
 export async function renderConceptFrames({job,segment,workDir,index,duration,backgroundPath=null,fps=8}){
  const dir=path.join(workDir,`frames-${String(index+1).padStart(2,"0")}`);await fs.mkdir(dir,{recursive:true});
- const kind=classify([job.title,job.topic,segment.visualPrompt,segment.narration,segment.onScreenText].join(" "));
- const heading=String(segment.onScreenText||segment.visualPrompt||job.title).slice(0,90);
- const sub=String(segment.narration||"").slice(0,140);
+ const kind=chooseScene(segment,index);
+ const headline=clean(segment.onScreenText||segment.visualPrompt||job.title).slice(0,70)||"The system in action";
+ const detail=clean(segment.narration||"").slice(0,110);
+ const prompt=clean(segment.visualPrompt||"").slice(0,260);
  const count=Math.max(1,Math.ceil(duration*fps));
  for(let frame=0;frame<count;frame++){
   const p=frame/Math.max(1,count-1);
-  const svg=`<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="1920" viewBox="0 0 1080 1920"><defs><linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop stop-color="${palette.bg}"/><stop offset="1" stop-color="#142747"/></linearGradient></defs><rect width="1080" height="1920" fill="url(#bg)"/><circle cx="940" cy="420" r="380" fill="${palette.blue}" opacity=".07"/><text x="84" y="130" fill="${palette.cyan}" font-size="30" font-weight="700" letter-spacing="3">AIWITHBH@I  /  ENGINEERING EXPLAINED</text><text x="84" y="260" fill="${palette.white}" font-size="52" font-weight="700">${esc(heading.slice(0,48))}</text><text x="84" y="330" fill="${palette.muted}" font-size="30">${esc(job.topic||job.title).slice(0,64)}</text>${diagram(kind,p)}<rect x="84" y="1500" width="912" height="16" rx="4" fill="#29445f"/><rect x="84" y="1500" width="${Math.max(16,912*p)}" height="16" rx="4" fill="${palette.cyan}"/><text x="84" y="1660" fill="${palette.white}" font-size="38" font-weight="600">${esc(sub.slice(0,54))}</text><text x="84" y="1740" fill="${palette.muted}" font-size="28">${esc(segment.cameraMotion||"Animated technical walkthrough").slice(0,70)}</text></svg>`;
+  const body=sceneBody(kind,p,headline,detail);
+  const scanY=330+(p*900);
+  const svg=`<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="1920" viewBox="0 0 1080 1920"><defs><linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#07111f"/><stop offset="1" stop-color="#172c49"/></linearGradient><linearGradient id="shine"><stop stop-color="#43d9f5" stop-opacity="0"/><stop offset=".5" stop-color="#43d9f5" stop-opacity=".13"/><stop offset="1" stop-color="#43d9f5" stop-opacity="0"/></linearGradient></defs><rect width="1080" height="1920" fill="url(#bg)"/><circle cx="940" cy="420" r="390" fill="#6597ff" opacity=".05"/><text x="70" y="125" fill="#43d9f5" font-size="25" font-weight="700" letter-spacing="3">AIWITHBH@I  /  ENGINEERING EXPLAINED</text><text x="70" y="220" fill="#f4f8ff" font-size="42" font-weight="750">${esc(clean(job.title).slice(0,52))}</text>${body}<rect x="70" y="1450" width="940" height="8" rx="4" fill="#29445f"/><rect x="70" y="1450" width="${Math.max(10,940*p)}" height="8" rx="4" fill="#43d9f5"/><text x="70" y="1530" fill="#f4f8ff" font-size="27" font-weight="650">${esc(wrap(headline,32,1)[0]||"")}</text><text x="70" y="1600" fill="#9bb2c9" font-size="20">${esc(wrap(prompt,70,1)[0]||"")}</text><rect x="0" y="${scanY}" width="1080" height="3" fill="url(#shine)" opacity=".9"/><text x="70" y="1800" fill="#9bb2c9" font-size="20">SCENE ${String(index+1).padStart(2,"0")}  ·  ${kind.toUpperCase()}</text></svg>`;
   let image=sharp(Buffer.from(svg)).resize(540,960);
-  if(backgroundPath){try{const bg=await sharp(backgroundPath).resize(540,960,{fit:"cover"}).modulate({brightness:.28}).png().toBuffer();image=sharp(bg).composite([{input:Buffer.from(svg)}]);}catch{/* use diagram-only fallback */}}
+  if(backgroundPath){try{const bg=await sharp(backgroundPath).resize(540,960,{fit:"cover"}).modulate({brightness:.42,saturation:.82}).png().toBuffer();image=sharp(bg).composite([{input:Buffer.from(svg).pipe?Buffer.from(svg):Buffer.from(svg)}]);}catch{/* use the generated motion-graphic scene */}}
   await image.png().toFile(path.join(dir,`frame-${String(frame).padStart(4,"0")}.png`));
  }
  return {dir,count,fps,kind};
