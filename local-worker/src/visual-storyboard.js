@@ -25,8 +25,8 @@ function chooseScene(segment,index,previousKind=null){
   [/dashboard|analytics|metric|kpi|conversion|revenue|latency|accuracy|score|chart/,"dashboard"],
   [/code|api|json|query|sql|terminal|developer|function|token/,"terminal"],
   [/server|datacenter|data center|gpu|model serving|inference|cloud|compute/,"datacenter"],
-  [/customer|user|doctor|banker|driver|operator|engineer|person|human|support/,"human"],
   [/mobile|phone|app|screen|interface|ui|website|checkout|product page/,"product"],
+  [/customer|user|doctor|banker|driver|operator|engineer|person|human|support/,"human"],
   [/before|after|problem|failure|risk|fraud|attack|bottleneck|slow|manual/,"comparison"],
   [/flow|pipeline|step|stage|process|sequence|orchestrat|workflow/,"timeline"],
   [/vector|embedding|retrieval|search|similarity|cluster|data|stream|event/,"datastream"]
