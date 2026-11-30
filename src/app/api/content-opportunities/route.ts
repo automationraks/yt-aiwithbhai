@@ -28,12 +28,21 @@ VISUAL QUALITY: Premium technology documentary, cinematic lighting, strong depth
 
 Return all required fields. Generate scene descriptions that the renderer can interpret directly; do not assume it will invent additional visual detail.`;
 
-export async function GET(){
+export async function GET(request:Request){
  const s=await createSupabaseServerClient();if(!s)return NextResponse.json({error:"Supabase is not configured."},{status:503});
  const {data:{user},error:a}=await s.auth.getUser();if(a||!user)return NextResponse.json({error:"Unauthorized."},{status:401});
  // Historical opportunities must remain visible even when their source channels/posts
  // are later removed from the active shortlist or refreshed out of the current source set.
  const ws=await getActiveWorkspace(s,user.id);if(!ws)return NextResponse.json({ideas:[],activeWorkspace:null});
+ if(new URL(request.url).searchParams.get("allApproved")==="true"){
+  const approved: Array<{id:string;title:string;status:string;video_production_status:string|null}>=[];
+  for(let from=0;from<10000;from+=500){
+   const {data,error}=await s.from("content_ideas").select("id,title,status,video_production_status").eq("owner_id",user.id).eq("channel_workspace_id",ws.id).eq("status","approved").is("deleted_at",null).order("created_at",{ascending:true}).range(from,from+499);
+   if(error)return NextResponse.json({error:"Could not load all approved ideas.",details:error.message},{status:500});
+   approved.push(...(data??[]));if(!data||data.length<500)break;
+  }
+  return NextResponse.json({ideas:approved,activeWorkspace:ws});
+ }
  const {data,error}=await s.from("content_ideas").select("*").eq("owner_id",user.id).eq("channel_workspace_id",ws.id).is("deleted_at",null).order("created_at",{ascending:false}).limit(100);
  if(error)return NextResponse.json({error:"Could not load content opportunities.",details:error.message},{status:500});
  return NextResponse.json({ideas:data??[],activeWorkspace:ws});
