@@ -20,7 +20,7 @@ async function runModel(model,input){
 function decodeImage(result){
  const raw=result?.image??result?.data?.image??result?.images?.[0];
  if(typeof raw!=="string"||!raw.length)throw new Error("Cloudflare image model returned no base64 image.");
- return Buffer.from(raw.replace(/^data:image\\/[^;]+;base64,/,""),"base64");
+ return Buffer.from(raw.replace(/^data:image[^,]*,/,""),"base64");
 }
 function responseText(result){
  if(typeof result?.response==="string")return result.response;
