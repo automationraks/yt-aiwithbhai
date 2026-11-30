@@ -1,6 +1,14 @@
 -- Preserve old generated videos when an approved content package is regenerated.
 alter table public.content_idea_script_revisions
-  add column if not exists archived_video_storage_path text;
+  add column if not exists archived_video_storage_path text,
+  add column if not exists previous_title text,
+  add column if not exists previous_hook text,
+  add column if not exists previous_outline jsonb,
+  add column if not exists previous_topic text,
+  add column if not exists new_title text,
+  add column if not exists new_hook text,
+  add column if not exists new_outline jsonb,
+  add column if not exists new_topic text;
 
 -- Permit regeneration of previously completed (but not published or actively rendering) ideas.
 -- Queued jobs are superseded; processing jobs are rejected to avoid racing a live worker.
@@ -51,14 +59,25 @@ begin
 
   insert into public.content_idea_script_revisions (
     owner_id, idea_id, version, previous_script_package,
-    new_script_package, previous_approved_script, previous_approved_script_hash
+    new_script_package, previous_approved_script, previous_approved_script_hash,
+    previous_title, previous_hook, previous_outline, previous_topic,
+    new_title, new_hook, new_outline, new_topic
   ) values (
     v_owner, p_idea_id, v_version, coalesce(v_idea.script_package, '{}'::jsonb),
-    p_script_package, v_idea.approved_script_snapshot, v_idea.approved_script_hash
+    p_script_package - '_revisionMetadata', v_idea.approved_script_snapshot, v_idea.approved_script_hash,
+    v_idea.title, v_idea.hook, v_idea.outline, v_idea.topic,
+    coalesce(p_script_package->'_revisionMetadata'->>'title', v_idea.title),
+    coalesce(p_script_package->'_revisionMetadata'->>'hook', v_idea.hook),
+    coalesce(p_script_package->'_revisionMetadata'->'outline', v_idea.outline),
+    coalesce(p_script_package->'_revisionMetadata'->>'topic', v_idea.topic)
   );
 
   update public.content_ideas set
-    script_package = p_script_package,
+    script_package = p_script_package - '_revisionMetadata',
+    title = coalesce(p_script_package->'_revisionMetadata'->>'title', v_idea.title),
+    hook = coalesce(p_script_package->'_revisionMetadata'->>'hook', v_idea.hook),
+    outline = coalesce(p_script_package->'_revisionMetadata'->'outline', v_idea.outline),
+    topic = coalesce(p_script_package->'_revisionMetadata'->>'topic', v_idea.topic),
     target_duration_seconds = p_target_duration_seconds,
     status = 'planned',
     approved_at = null,
