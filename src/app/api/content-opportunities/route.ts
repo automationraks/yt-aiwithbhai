@@ -135,7 +135,7 @@ Return complete publishing copy and scene directions. Voiceover and script must 
    let archivedVideoPath:string|null=null;
    if(typeof idea.video_storage_path==="string"&&idea.video_storage_path){
     const candidate=user.id+"/"+idea.id+"/revisions/archive-"+Date.now()+".mp4";
-    const {error:copyError}=await s.storage.from("generated-videos").copy(idea.video_storage_path,candidate);
+    const {error:copyError}=await s.storage.from("generated-videos").copy(oldVideoPath,candidate);
     if(!copyError)archivedVideoPath=candidate;
     else if(["ready","review_required"].includes(String(idea.video_production_status)))return NextResponse.json({error:"Could not archive the existing video; regeneration was not applied.",details:copyError.message},{status:500});
    }
