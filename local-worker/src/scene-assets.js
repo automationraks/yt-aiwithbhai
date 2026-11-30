@@ -14,7 +14,13 @@ async function runModel(model,input){
   method:"POST",headers:{"authorization":`Bearer ${token}`,"content-type":"application/json"},body:JSON.stringify(input),signal:AbortSignal.timeout(180000)
  });
  const payload=await response.json().catch(()=>null);
- if(!response.ok||payload?.success===false)throw new Error(`Cloudflare ${model} failed (${response.status}): ${JSON.stringify(payload?.errors??payload).slice(0,900)}`);
+ if(!response.ok||payload?.success===false){
+  const message=`Cloudflare ${model} failed (${response.status}): ${JSON.stringify(payload?.errors??payload).slice(0,900)}`;
+  const failure=new Error(message);
+  if(response.status===429&&JSON.stringify(payload?.errors??payload).includes("3036"))failure.retryAfterMs=Date.UTC(new Date().getUTCFullYear(),new Date().getUTCMonth(),new Date().getUTCDate()+1)-Date.now();
+  else if(response.status===429)failure.retryAfterMs=10*60*1000;
+  throw failure;
+ }
  return payload?.result??payload;
 }
 function decodeImage(result){
@@ -48,7 +54,7 @@ async function generateValidatedScene({prompt,negativePrompt,narration,sequence}
  let lastError;
  for(let attempt=1;attempt<=2;attempt++){
   try{
-   const result=await runModel(IMAGE_MODEL,{prompt:`${prompt}. Vertical documentary composition, photorealistic, cinematic natural lighting, clear single focal subject, detailed real-world environment. Compose all essential subjects and action inside the central vertical 9:16 crop-safe area. No text, logos or watermark. Avoid generic abstract AI imagery. Exclude: ${negativePrompt||"generic abstract technology, random flowchart, unrelated people, text, logo, watermark"}.`,steps:4});
+   const result=await runModel(IMAGE_MODEL,{prompt:`${String(prompt).slice(0,1450)}. Vertical documentary composition, photorealistic, cinematic natural lighting, clear single focal subject, detailed real-world environment. Compose all essential subjects and action inside the central vertical 9:16 crop-safe area. No text, logos or watermark. Avoid generic abstract AI imagery. Exclude: ${negativePrompt||"generic abstract technology, random flowchart, unrelated people, text, logo, watermark"}.`,steps:4});
    const rawImage=decodeImage(result);
    const image=await sharp(rawImage).resize(1024,1792,{fit:"cover",position:"attention"}).jpeg({quality:90,mozjpeg:true}).toBuffer();
    const validation=await validateImage({image,narration,prompt,sequence});
