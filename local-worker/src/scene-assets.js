@@ -59,7 +59,7 @@ async function generateValidatedScene({prompt,negativePrompt,narration,sequence}
    const image=await sharp(rawImage).resize(1024,1792,{fit:"cover",position:"attention"}).jpeg({quality:90,mozjpeg:true}).toBuffer();
    const validation=await validateImage({image,narration,prompt,sequence});
    return {image,validation,attempt};
-  }catch(error){lastError=error;}
+  }catch(error){lastError=error;if(Number(error?.retryAfterMs)>0)break;}
  }
  throw lastError instanceof Error?lastError:new Error("Scene image generation failed.");
 }
