@@ -48,7 +48,7 @@ async function generateValidatedScene({prompt,negativePrompt,narration,sequence}
  let lastError;
  for(let attempt=1;attempt<=2;attempt++){
   try{
-   const result=await runModel(IMAGE_MODEL,{prompt:`${prompt}. Vertical documentary composition, photorealistic, cinematic natural lighting, clear single focal subject, detailed real-world environment, no text, no logos, no watermark. Avoid generic abstract AI imagery.`,negative_prompt:negativePrompt||"generic abstract technology, random flowchart, unrelated people, text, logo, watermark, collage",num_steps:4});
+   const result=await runModel(IMAGE_MODEL,{prompt:`${prompt}. Vertical documentary composition, photorealistic, cinematic natural lighting, clear single focal subject, detailed real-world environment, no text, no logos, no watermark. Avoid generic abstract AI imagery. Exclude: ${negativePrompt||"generic abstract technology, random flowchart, unrelated people, text, logo, watermark"}.`,negative_prompt:negativePrompt||"generic abstract technology, random flowchart, unrelated people, text, logo, watermark, collage",num_steps:4});
    const image=decodeImage(result);
    const validation=await validateImage({image,narration,prompt,sequence});
    return {image,validation,attempt};
@@ -90,7 +90,7 @@ export async function ensureSceneAssets({db,job,segments,workerId,logEvent}){
   try{
    const prompt=String(row.prompt||segment.visualPrompt),narration=String(row.metadata?.narration||segment.narration);
    const generated=await generateValidatedScene({prompt,negativePrompt:row.negative_prompt,narration,sequence:row.sequence});
-   const {error:uploadError}=await db.storage.from("generated-videos").upload(row.asset_storage_path||`${job.owner_id}/${job.idea_id}/scenes/scene-${String(row.sequence).padStart(2,"0")}.png`,generated.image,{contentType:"image/png",upsert:true,cacheControl:"3600"});
+   const {error:uploadError}=await db.storage.from("generated-videos").upload(row.asset_storage_path||`${job.owner_id}/${job.idea_id}/scenes/scene-${String(row.sequence).padStart(2,"0")}.jpg`,generated.image,{contentType:"image/jpeg",upsert:true,cacheControl:"3600"});
    if(uploadError)throw new Error("Could not upload generated scene image: "+uploadError.message);
    const storagePath=row.asset_storage_path||`${job.owner_id}/${job.idea_id}/scenes/scene-${String(row.sequence).padStart(2,"0")}.png`;
    const {error:updateError}=await db.from("scene_asset_jobs").update({status:"completed",provider:"cloudflare-workers-ai",asset_storage_path:storagePath,claimed_by:null,lease_expires_at:null,error_message:null,metadata:{...(row.metadata??{}),visualValidation:generated.validation,validationAttempts:generated.attempt,model:IMAGE_MODEL,generatedAt:new Date().toISOString()},updated_at:new Date().toISOString()}).eq("id",row.id).eq("claimed_by",workerId);
