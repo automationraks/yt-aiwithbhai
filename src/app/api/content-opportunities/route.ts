@@ -151,12 +151,18 @@ VISUAL TIMING IS STRICT: Create one scene for every 3-second interval of the nar
    const oldVideoPath=typeof idea.video_storage_path==="string"&&idea.video_storage_path?idea.video_storage_path:(["ready","review_required"].includes(String(idea.video_production_status))?user.id+"/"+idea.id+"/final.mp4":null);
    if(oldVideoPath){
     const candidate=user.id+"/"+idea.id+"/revisions/archive-"+Date.now()+".mp4";
-    const {error:copyError}=await s.storage.from("generated-videos").copy(oldVideoPath,candidate);
-    if(!copyError)archivedVideoPath=candidate;
-    else if(["ready","review_required"].includes(String(idea.video_production_status))){
-      const {data:sourceObject,error:sourceCheckError}=await storageAdmin.storage.from("generated-videos").list(oldVideoPath.split("/").slice(0,-1).join("/"),{search:oldVideoPath.split("/").pop(),limit:10});
-      const sourceExists=!!sourceObject?.some(object=>object.name===oldVideoPath.split("/").pop());
-      return NextResponse.json({error:"Could not archive the existing video; regeneration was not applied.",details:copyError.message,sourceObjectExists:sourceExists,sourceCheckError:sourceCheckError?.message??null,sourcePath:oldVideoPath,bucket:"generated-videos"}, {status:500});
+    const storageAdmin=createSupabaseAdminClient();
+    const sourceFolder=oldVideoPath.split("/").slice(0,-1).join("/");
+    const sourceFilename=oldVideoPath.split("/").pop()??"";
+    const {data:sourceObjects,error:sourceCheckError}=await storageAdmin.storage.from("generated-videos").list(sourceFolder,{search:sourceFilename,limit:10});
+    if(sourceCheckError){
+      return NextResponse.json({error:"Could not verify whether the existing video is available; regeneration was not applied.",details:sourceCheckError.message,sourcePath:oldVideoPath,bucket:"generated-videos"},{status:500});
+    }
+    const sourceExists=!!sourceObjects?.some(object=>object.name===sourceFilename);
+    if(sourceExists){
+      const {error:copyError}=await storageAdmin.storage.from("generated-videos").copy(oldVideoPath,candidate);
+      if(copyError)return NextResponse.json({error:"The existing video is present but could not be archived; regeneration was not applied.",details:copyError.message,sourceObjectExists:true,sourcePath:oldVideoPath,bucket:"generated-videos"},{status:500});
+      archivedVideoPath=candidate;
     }
    }
    const {data:revision,error:revisionError}=await s.rpc("save_content_idea_script_revision",{p_idea_id:idea.id,p_script_package:script_package,p_target_duration_seconds:duration});
