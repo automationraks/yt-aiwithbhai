@@ -95,10 +95,10 @@ export async function PATCH(request:Request){
      return NextResponse.json({error:"NEXT_PUBLIC_APP_URL must use HTTP or HTTPS."},{status:503});
    if(process.env.VERCEL_ENV==="production"&&(parsedAppUrl.protocol!=="https:"||["localhost","127.0.0.1","::1"].includes(parsedAppUrl.hostname)))
      return NextResponse.json({error:"Production callback URL must be a public HTTPS URL, not localhost."},{status:503});
-   const queueSecret=process.env.N8N_WEBHOOK_SECRET;
+   const queueSecret=process.env.RENDER_WORKER_SECRET||process.env.N8N_WEBHOOK_SECRET;
    const approvedScript=String(existing.script_package?.voiceover||existing.script_package?.script||"").trim();
    if(!approvedScript)return NextResponse.json({error:"This idea has no approved narration. Regenerate its script package before approval."},{status:422});
-   if(!queueSecret)return NextResponse.json({error:"Video queue authentication is not configured. Add N8N_WEBHOOK_SECRET in Vercel."},{status:503});
+   if(!queueSecret)return NextResponse.json({error:"Video queue authentication is not configured. Add RENDER_WORKER_SECRET in Vercel (the existing N8N_WEBHOOK_SECRET is also accepted for backward compatibility)."},{status:503});
    const {createHash}=await import("node:crypto");
    const scriptHash=createHash("sha256").update(approvedScript,"utf8").digest("hex");
    const duration=Math.max(30,Math.min(60,Number(existing.target_duration_seconds)||45));
@@ -143,7 +143,7 @@ export async function PATCH(request:Request){
        body:JSON.stringify({
          event:"content_approved",
          ownerId:user.id,
-         callback:{url:callbackUrl,method:"POST",secretHeader:"x-production-callback-secret",secretEnvironmentVariable:"N8N_WEBHOOK_SECRET"},
+         callback:{url:callbackUrl,method:"POST",secretHeader:"x-production-callback-secret",secretEnvironmentVariable:process.env.RENDER_WORKER_SECRET?"RENDER_WORKER_SECRET":"N8N_WEBHOOK_SECRET"},
          storage:{provider:"supabase",bucket:"generated-videos",private:true,finalPath:user.id+"/"+existing.id+"/final.mp4",segmentFolder:user.id+"/"+existing.id+"/segments"},
          idea:{
            id:existing.id,
@@ -191,7 +191,7 @@ export async function PATCH(request:Request){
      const detail=error instanceof Error?error.message:"Production dispatch failed.";
      await logWorkflowEvent({ownerId:user.id,ideaId:existing.id,workflow:"video_production",eventKey:"dispatch_failed",stage:"render_queue",status:"failed",message:"Could not add video to the render queue.",metadata:{detail}});
      await s.from("content_ideas").update({video_production_status:"failed",video_verification:{stage:"dispatch_failed",detail}}).eq("id",existing.id).eq("owner_id",user.id);
-     await s.from("app_notifications").insert({owner_id:user.id,notification_type:"video_production_failed",title:"Video production could not start",message:"The approved video could not be queued. Check the n8n production workflow configuration.",resource_type:"content_idea",resource_id:existing.id,metadata:{stage:"dispatch_failed"}});
+     await s.from("app_notifications").insert({owner_id:user.id,notification_type:"video_production_failed",title:"Video production could not start",message:"The approved video could not be queued. Check the cloud render queue and GitHub Actions runner configuration.",resource_type:"content_idea",resource_id:existing.id,metadata:{stage:"dispatch_failed"}});
      return NextResponse.json({error:"Could not add video to the render queue.",details:detail},{status:502});
    }
  }
