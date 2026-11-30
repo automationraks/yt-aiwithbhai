@@ -59,7 +59,8 @@ export async function POST(request: Request) {
   };
  });
  if (rows.some(row => row === null)) return NextResponse.json({ error: "Saved storyboard contains invalid scene timing or missing visual directions. Re-approve the script." }, { status: 409 });
- const { data, error: saveError } = await db.from("scene_asset_jobs").upsert(rows, { onConflict: "owner_id,idea_id,sequence" }).select("*");
+ const validRows = rows.filter((row): row is NonNullable<typeof row> => row !== null);
+ const { data, error: saveError } = await db.from("scene_asset_jobs").upsert(validRows, { onConflict: "owner_id,idea_id,sequence" }).select("*");
  if (saveError) return NextResponse.json({ error: "Could not queue scene asset jobs.", details: saveError.message }, { status: 500 });
  return NextResponse.json({ jobs: data ?? [], queued: rows.length, providerStatus: "queued_for_automated_cloudflare_workers_ai_generation", storyboardSource: "approved_script_package" });
 }
