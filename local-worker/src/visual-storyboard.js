@@ -19,17 +19,21 @@ const rounded=(x,y,w,h,fill=palette.panel,stroke=palette.blue,opacity=1)=>`<rect
 const circle=(x,y,r,fill,opacity=1)=>`<circle cx="${x}" cy="${y}" r="${r}" fill="${fill}" opacity="${opacity}"/>`;
 const line=(x1,y1,x2,y2,color=palette.cyan,width=5,opacity=1)=>`<path d="M${x1} ${y1} L${x2} ${y2}" fill="none" stroke="${color}" stroke-width="${width}" stroke-linecap="round" opacity="${opacity}"/>`;
 
-function chooseScene(segment,index){
- const s=[segment.visualPrompt,segment.narration,segment.onScreenText].join(" ").toLowerCase();
- if(/dashboard|analytics|metric|kpi|conversion|revenue|latency|accuracy|score|chart/.test(s))return "dashboard";
- if(/code|api|json|query|sql|terminal|developer|function|token/.test(s))return "terminal";
- if(/server|datacenter|data center|gpu|model serving|inference|cloud|compute/.test(s))return "datacenter";
- if(/customer|user|doctor|banker|driver|operator|engineer|person|human|support/.test(s))return "human";
- if(/mobile|phone|app|screen|interface|ui|website|checkout|product page/.test(s))return "product";
- if(/before|after|problem|failure|risk|fraud|attack|bottleneck|slow|manual/.test(s))return "comparison";
- if(/flow|pipeline|step|stage|process|sequence|orchestrat|workflow/.test(s))return "timeline";
- if(/vector|embedding|retrieval|search|similarity|cluster|data|stream|event/.test(s))return "datastream";
- return ["human","product","dashboard","datacenter","terminal","comparison","datastream","timeline"][index%8];
+function chooseScene(segment,index,previousKind=null){
+ const value=[segment.visualPrompt,segment.narration,segment.onScreenText].join(" ").toLowerCase();
+ const rules=[
+  [/dashboard|analytics|metric|kpi|conversion|revenue|latency|accuracy|score|chart/,"dashboard"],
+  [/code|api|json|query|sql|terminal|developer|function|token/,"terminal"],
+  [/server|datacenter|data center|gpu|model serving|inference|cloud|compute/,"datacenter"],
+  [/mobile|phone|app|screen|interface|ui|website|checkout|product page/,"product"],
+  [/customer|user|doctor|banker|driver|operator|engineer|person|human|support/,"human"],
+  [/before|after|problem|failure|risk|fraud|attack|bottleneck|slow|manual/,"comparison"],
+  [/flow|pipeline|step|stage|process|sequence|orchestrat|workflow/,"timeline"],
+  [/vector|embedding|retrieval|search|similarity|cluster|data|stream|event/,"datastream"]
+ ];
+ const options=["human","product","dashboard","datacenter","terminal","comparison","datastream","timeline"];
+ const selected=rules.find(([pattern])=>pattern.test(value))?.[1]??options[index%options.length];
+ return selected===previousKind?options.find(kind=>kind!==previousKind&&kind!==selected)??"cinematic":selected;
 }
 function dashboard(p,headline,detail){
  const bars=[.35,.55,.42,.74,.62,.9,.78,.98];
@@ -40,7 +44,19 @@ function terminal(p,headline,detail){
  return `${rounded(55,320,970,800,"#081522","#294d70")}${rounded(55,320,970,92,"#183653","#183653")}${[0,1,2].map(i=>circle(100+i*42,366,11,[palette.red,palette.amber,palette.green][i])).join("")}${text("SYSTEM TRACE  /  REQUEST 00841",205,378,22,palette.white)}${rows.map((r,i)=>`<rect x="92" y="${470+i*88}" width="890" height="66" rx="12" fill="${i===Math.floor(p*rows.length)? "#214a62":"#10243a"}" opacity=".95"/>${text(String(i+1).padStart(2,"0"),125,512+i*88,20,palette.cyan)}${text(r,185,512+i*88,20,i===Math.floor(p*rows.length)?palette.green:palette.white,550)}`).join("")}${text(headline,540,1200,30,palette.white,700,"middle")}${text(detail,540,1250,20,palette.muted,500,"middle")}`;
 }
 function datacenter(p,headline,detail){
- return `${[0,1,2,3].map(i=>{const x=100+i*230;return `${rounded(x,480,175,520,"#10243a","#315778")}${Array.from({length:5},(_,j)=>`<rect x="${x+22}" y="${520+j*86}" width="130" height="62" rx="10" fill="#0a1726" stroke="#315778"/>${[0,1,2].map(k=>circle(x+42+k*32,550+j*86,6,(i+j+k+Math.floor(p*8))%3===0?palette.green:palette.cyan,.9)).join("")}`).join("")}`).join("")}${Array.from({length:22},(_,i)=>{const x=120+(i*83)%850,y=350+((i*137)%850);return circle(x,y,3+(i%3),i%2?palette.cyan:palette.purple,.3+((p+i*.11)%0.6));}).join("")}${text("COMPUTE IN MOTION",540,1160,36,palette.white,700,"middle")}${text(headline,540,1230,26,palette.cyan,650,"middle")}`;
+ const racks=[0,1,2,3].map(i=>{
+  const x=100+i*230;
+  const slots=Array.from({length:5},(_,j)=>{
+   const lights=[0,1,2].map(k=>circle(x+42+k*32,550+j*86,6,(i+j+k+Math.floor(p*8))%3===0?palette.green:palette.cyan,.9)).join("");
+   return `<rect x="${x+22}" y="${520+j*86}" width="130" height="62" rx="10" fill="#0a1726" stroke="#315778"/>${lights}`;
+  }).join("");
+  return `${rounded(x,480,175,520,"#10243a","#315778")}${slots}`;
+ }).join("");
+ const particles=Array.from({length:22},(_,i)=>{
+  const x=120+(i*83)%850,y=350+((i*137)%850);
+  return circle(x,y,3+(i%3),i%2?palette.cyan:palette.purple,.3+((p+i*.11)%0.6));
+ }).join("");
+ return `${racks}${particles}${text("COMPUTE IN MOTION",540,1160,36,palette.white,700,"middle")}${text(headline,540,1230,26,palette.cyan,650,"middle")}`;
 }
 function human(p,headline,detail){
  const pulse=1+Math.sin(p*6.28)*.04;
@@ -71,17 +87,22 @@ function sceneBody(kind,p,headline,detail){
 }
 export async function renderConceptFrames({job,segment,workDir,index,duration,backgroundPath=null,fps=8}){
  const dir=path.join(workDir,`frames-${String(index+1).padStart(2,"0")}`);await fs.mkdir(dir,{recursive:true});
- const kind=chooseScene(segment,index);
+ const previousKind=index>0&&Array.isArray(job.segments)?job.segments[index-1]?.__visualKind??null:null;
+ const kind=chooseScene(segment,index,previousKind);
+ segment.__visualKind=kind;
  const headline=clean(segment.onScreenText||segment.visualPrompt||job.title).slice(0,70)||"The system in action";
  const detail=clean(segment.narration||"").slice(0,110);
  const prompt=clean(segment.visualPrompt||"").slice(0,260);
  const count=Math.max(1,Math.ceil(duration*fps));
+ const background=backgroundPath?await fs.readFile(backgroundPath):null;
+ const backgroundMarkup=background?'<image href="data:image/png;base64,'+background.toString("base64")+'" x="0" y="0" width="1080" height="1920" preserveAspectRatio="xMidYMid slice"/><rect width="1080" height="1920" fill="#07111f" opacity=".38"/>':'<rect width="1080" height="1920" fill="url(#bg)"/>';
  for(let frame=0;frame<count;frame++){
   const p=frame/Math.max(1,count-1);
   const body=sceneBody(kind,p,headline,detail);
   const scanY=330+(p*900);
-  const svg=`<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="1920" viewBox="0 0 1080 1920"><defs><linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#07111f"/><stop offset="1" stop-color="#172c49"/></linearGradient><linearGradient id="shine"><stop stop-color="#43d9f5" stop-opacity="0"/><stop offset=".5" stop-color="#43d9f5" stop-opacity=".13"/><stop offset="1" stop-color="#43d9f5" stop-opacity="0"/></linearGradient></defs><rect width="1080" height="1920" fill="url(#bg)"/><circle cx="940" cy="420" r="390" fill="#6597ff" opacity=".05"/><text x="70" y="125" fill="#43d9f5" font-size="25" font-weight="700" letter-spacing="3">AIWITHBH@I  /  ENGINEERING EXPLAINED</text><text x="70" y="220" fill="#f4f8ff" font-size="42" font-weight="750">${esc(clean(job.title).slice(0,52))}</text>${body}<rect x="70" y="1450" width="940" height="8" rx="4" fill="#29445f"/><rect x="70" y="1450" width="${Math.max(10,940*p)}" height="8" rx="4" fill="#43d9f5"/><text x="70" y="1530" fill="#f4f8ff" font-size="27" font-weight="650">${esc(wrap(headline,32,1)[0]||"")}</text><text x="70" y="1600" fill="#9bb2c9" font-size="20">${esc(wrap(prompt,70,1)[0]||"")}</text><rect x="0" y="${scanY}" width="1080" height="3" fill="url(#shine)" opacity=".9"/><text x="70" y="1800" fill="#9bb2c9" font-size="20">SCENE ${String(index+1).padStart(2,"0")}  ·  ${kind.toUpperCase()}</text></svg>`;
-  const image=sharp(Buffer.from(svg)).resize(540,960);\n  await image.png().toFile(path.join(dir,`frame-${String(frame).padStart(4,"0")}.png`));
+  const svg=`<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="1920" viewBox="0 0 1080 1920"><defs><linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#07111f"/><stop offset="1" stop-color="#172c49"/></linearGradient><linearGradient id="shine"><stop stop-color="#43d9f5" stop-opacity="0"/><stop offset=".5" stop-color="#43d9f5" stop-opacity=".13"/><stop offset="1" stop-color="#43d9f5" stop-opacity="0"/></linearGradient></defs>${backgroundMarkup}<circle cx="940" cy="420" r="390" fill="#6597ff" opacity=".05"/><text x="70" y="125" fill="#43d9f5" font-size="25" font-weight="700" letter-spacing="3">AIWITHBH@I  /  ENGINEERING EXPLAINED</text><text x="70" y="220" fill="#f4f8ff" font-size="42" font-weight="750">${esc(clean(job.title).slice(0,52))}</text>${body}<rect x="70" y="1450" width="940" height="8" rx="4" fill="#29445f"/><rect x="70" y="1450" width="${Math.max(10,940*p)}" height="8" rx="4" fill="#43d9f5"/><text x="70" y="1530" fill="#f4f8ff" font-size="27" font-weight="650">${esc(wrap(headline,32,1)[0]||"")}</text><text x="70" y="1600" fill="#9bb2c9" font-size="20">${esc(wrap(prompt,70,1)[0]||"")}</text><rect x="0" y="${scanY}" width="1080" height="3" fill="url(#shine)" opacity=".9"/><text x="70" y="1800" fill="#9bb2c9" font-size="20">SCENE ${String(index+1).padStart(2,"0")}  ·  ${kind.toUpperCase()}</text></svg>`;
+  const image=sharp(Buffer.from(svg)).resize(540,960);
+  await image.png().toFile(path.join(dir,`frame-${String(frame).padStart(4,"0")}.png`));
  }
  return {dir,count,fps,kind};
 }
