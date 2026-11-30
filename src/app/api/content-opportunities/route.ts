@@ -142,10 +142,12 @@ Do not generate a storyboard or visual prompts in this step. The approved narrat
       return NextResponse.json({error:"Could not verify whether the existing video is available; regeneration was not applied.",details:sourceCheckError.message,sourcePath:oldVideoPath,bucket:"generated-videos"},{status:500});
     }
     const sourceExists=!!sourceObjects?.some(object=>object.name===sourceFilename);
+    // A missing MP4 is not an archival failure. There is nothing to preserve,
+    // so continue with the content revision and leave archivedVideoPath null.
     if(sourceExists){
       const {error:copyError}=await storageAdmin.storage.from("generated-videos").copy(oldVideoPath,candidate);
-      if(copyError)return NextResponse.json({error:"The existing video is present but could not be archived; regeneration was not applied.",details:copyError.message,sourceObjectExists:true,sourcePath:oldVideoPath,bucket:"generated-videos"},{status:500});
-      archivedVideoPath=candidate;
+      if(!copyError)archivedVideoPath=candidate;
+      else return NextResponse.json({error:"The existing video is present but could not be archived; regeneration was not applied.",details:copyError.message,sourceObjectExists:true,sourcePath:oldVideoPath,bucket:"generated-videos"},{status:500});
     }
    }
    const {data:revision,error:revisionError}=await s.rpc("save_content_idea_script_revision",{p_idea_id:idea.id,p_script_package:script_package,p_target_duration_seconds:duration});
