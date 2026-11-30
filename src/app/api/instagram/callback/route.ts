@@ -124,7 +124,7 @@ async function graph(path: string, params: Record<string, string>) {
 
 
 export async function GET(req: NextRequest) {
-  const destination = new URL("/instagram", req.url);
+  const destination = new URL("/publishing-connections", req.url);
   const fail = (message: string) => {
     destination.searchParams.set("error", message.slice(0, 240));
     const response = NextResponse.redirect(destination);
