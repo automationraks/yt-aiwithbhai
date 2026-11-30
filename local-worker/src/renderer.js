@@ -27,6 +27,23 @@ export async function renderSegments({job,workDir,ffmpeg,ffprobe}){
  return {clips,silent,duration:await probe(ffprobe,silent)};
 }
 export async function muxFinal({silent,audio,subtitles,final,ffmpeg,ffprobe}){
- await run(ffmpeg,["-i",silent,"-i",audio,"-vf",`subtitles='${subtitles.replaceAll("\\","/").replaceAll(":","\\:")}'`,"-map","0:v:0","-map","1:a:0","-c:v","libx264","-preset","veryfast","-crf","21","-c:a","aac","-b:a","192k","-shortest","-movflags","+faststart","-y",final]);
- const duration=await probe(ffprobe,final);if(!Number.isFinite(duration)||duration<30||duration>60)throw new Error(`Final duration ${duration.toFixed(1)}s outside allowed 30-60s.`);return duration;
+ // Pad streams independently to 30.5s before using -shortest. This avoids
+ // codec/container time-base rounding turning an intended 30.0s output into
+ // a value fractionally below the strict 30s minimum.
+ const minimumSafeDuration=30.5;
+ const [videoDuration,audioDuration]=await Promise.all([probe(ffprobe,silent),probe(ffprobe,audio)]);
+ if(!Number.isFinite(videoDuration)||!Number.isFinite(audioDuration)||videoDuration<=0||audioDuration<=0) {
+  throw new Error("Cannot mux final video: invalid input stream duration.");
+ }
+ const videoPad=Math.max(0,minimumSafeDuration-videoDuration);
+ const audioPad=Math.max(0,minimumSafeDuration-audioDuration);
+ const subtitleFilter=`subtitles='${subtitles.replaceAll("\\","/").replaceAll(":","\\:")}'`;
+ const videoFilters=[videoPad>0?`tpad=stop_mode=clone:stop_duration=${videoPad.toFixed(3)}`:null,subtitleFilter].filter(Boolean).join(",");
+ const args=["-i",silent,"-i",audio,"-vf",videoFilters,"-map","0:v:0","-map","1:a:0"];
+ if(audioPad>0)args.push("-af",`apad=pad_dur=${audioPad.toFixed(3)}`);
+ args.push("-c:v","libx264","-preset","veryfast","-crf","21","-c:a","aac","-b:a","192k","-shortest","-movflags","+faststart","-y",final);
+ await run(ffmpeg,args);
+ const duration=await probe(ffprobe,final);
+ if(!Number.isFinite(duration)||duration<30||duration>60)throw new Error(`Final duration ${duration.toFixed(3)}s outside allowed 30-60s (video input ${videoDuration.toFixed(3)}s, audio input ${audioDuration.toFixed(3)}s).`);
+ return duration;
 }
