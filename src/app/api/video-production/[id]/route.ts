@@ -10,9 +10,10 @@ export async function GET(_request: Request, context: { params: Promise<{ id: st
   const { data: idea, error } = await supabase.from("content_ideas").select("id,video_production_status,video_storage_path")
     .eq("id", id).eq("owner_id", user.id).maybeSingle();
   if (error || !idea) return NextResponse.json({ error: "Video not found." }, { status: 404 });
-  if (idea.video_production_status !== "ready" || !idea.video_storage_path)
-    return NextResponse.json({ error: "Video is not verified and ready for review." }, { status: 409 });
-  const { data, error: signError } = await supabase.storage.from("generated-videos").createSignedUrl(idea.video_storage_path, 300);
+  const expectedPath = user.id + "/" + idea.id + "/final.mp4";
+  if (!["ready", "review_required"].includes(String(idea.video_production_status)) || idea.video_storage_path !== expectedPath)
+    return NextResponse.json({ error: "Video is not available for preview." }, { status: 409 });
+  const { data, error: signError } = await supabase.storage.from("generated-videos").createSignedUrl(expectedPath, 3600);
   if (signError || !data?.signedUrl) return NextResponse.json({ error: "Could not create secure video link." }, { status: 500 });
-  return NextResponse.json({ url: data.signedUrl, expiresInSeconds: 300 });
+  return NextResponse.json({ url: data.signedUrl, expiresInSeconds: 3600 });
 }
