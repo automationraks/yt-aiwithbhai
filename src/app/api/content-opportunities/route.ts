@@ -190,27 +190,56 @@ Do not generate a storyboard or visual prompts in this step. The approved narrat
    if(currentProductionStatus==="ready"&&existing.approved_script_hash===scriptHash)
      return NextResponse.json({error:"This exact script has already been approved and rendered. Regenerate the content first if you want a new video."},{status:409});
    const duration=Math.max(30,Math.min(60,Number(existing.target_duration_seconds)||45));
-   const words=approvedScript.split(/\s+/).filter(Boolean);
+   const words=approvedScript.split(/\\s+/).filter(Boolean);
    const segmentCount=Math.ceil(duration/3);
-   const scenes=Array.isArray(existing.script_package?.scenes)?existing.script_package.scenes:[];
-   const segments=Array.from({length:segmentCount},(_,index)=>{
-     const startSeconds=index*3;
-     const endSeconds=Math.min(duration,(index+1)*3);
-     const from=Math.floor(index*words.length/segmentCount);
-     const to=Math.floor((index+1)*words.length/segmentCount);
-     const scene=scenes.find((item:{startSeconds?:number;endSeconds?:number})=>Number(item.endSeconds)>startSeconds&&Number(item.startSeconds)<endSeconds);
-     return {
-       sequence:index+1,
-       startSeconds,
-       endSeconds,
-       durationSeconds:endSeconds-startSeconds,
-       narration:words.slice(from,to).join(" "),
-       visualPrompt:scene?.visualPrompt??"",
-       cameraMotion:scene?.cameraMotion??"Slow push-in with subtle parallax",
-       onScreenText:scene?.onScreenText??"",
-       outputStoragePath:user.id+"/"+existing.id+"/segments/segment-"+String(index+1).padStart(2,"0")+".mp4"
-     };
+   const storyboardInputs=Array.from({length:segmentCount},(_,index)=>{
+     const startSeconds=index*3,endSeconds=Math.min(duration,(index+1)*3);
+     const from=Math.floor(index*words.length/segmentCount),to=Math.floor((index+1)*words.length/segmentCount);
+     return {sequence:index+1,startSeconds,endSeconds,narration:words.slice(from,to).join(" ")};
    });
+   let storyboardResult:Awaited<ReturnType<typeof generateResearchJson>>;
+   try{
+     storyboardResult=await generateResearchJson(
+       "You are a professional visual documentary director. The approved narration is frozen. Do not change any spoken words. Return valid JSON only.",
+       JSON.stringify({
+         task:"create_scene_storyboard_from_frozen_approved_narration",
+         title:existing.title,
+         topic:existing.topic,
+         format:"vertical 9:16 short documentary",
+         scenes:storyboardInputs,
+         instructions:"Return a scenes array with exactly one scene per input. Copy sequence, startSeconds, endSeconds and narration exactly. Add visualPrompt, visualType, cameraMotion, onScreenText, audioDirection and transition. Each visual must depict the specific objects, people, setting and action in its exact narration excerpt. Use a different concrete shot/composition for adjacent scenes. Photorealistic cinematic documentary imagery; realistic UI only when narration requires it; diagrams sparingly. No generic AI backgrounds, repeated flowcharts, abstract networks, text baked into imagery, logos or watermarks."
+       }),
+       {task:"approved_script_storyboard"}
+     );
+   }catch(error){
+     return NextResponse.json({error:"The approved narration was not queued because storyboard generation failed.",details:error instanceof Error?error.message:"Unknown storyboard error."},{status:503});
+   }
+   const storyboardData=storyboardResult.data as {scenes?:Array<Record<string,unknown>>};
+   const rawStoryboard=Array.isArray(storyboardData.scenes)?storyboardData.scenes:[];
+   if(rawStoryboard.length!==segmentCount||rawStoryboard.some((scene,index)=>Number(scene.sequence)!==index+1||Number(scene.startSeconds)!==storyboardInputs[index].startSeconds||Number(scene.endSeconds)!==storyboardInputs[index].endSeconds||String(scene.narration??"")!==storyboardInputs[index].narration||!String(scene.visualPrompt??"").trim()||!String(scene.cameraMotion??"").trim())){
+     return NextResponse.json({error:"The storyboard did not preserve the approved narration exactly or returned incomplete visuals. Nothing was queued; retry approval."},{status:502});
+   }
+   const scenes=storyboardInputs.map((input,index)=>({
+     ...input,
+     visualPrompt:String(rawStoryboard[index].visualPrompt),
+     visualType:String(rawStoryboard[index].visualType??"cinematic"),
+     cameraMotion:String(rawStoryboard[index].cameraMotion),
+     onScreenText:String(rawStoryboard[index].onScreenText??""),
+     audioDirection:String(rawStoryboard[index].audioDirection??""),
+     transition:String(rawStoryboard[index].transition??"cut")
+   }));
+   const segments=scenes.map(scene=>({
+     sequence:scene.sequence,
+     startSeconds:scene.startSeconds,
+     endSeconds:scene.endSeconds,
+     durationSeconds:scene.endSeconds-scene.startSeconds,
+     narration:scene.narration,
+     visualPrompt:scene.visualPrompt,
+     visualType:scene.visualType,
+     cameraMotion:scene.cameraMotion,
+     onScreenText:scene.onScreenText,
+     outputStoragePath:user.id+"/"+existing.id+"/segments/segment-"+String(scene.sequence).padStart(2,"0")+".mp4"
+   }));
    const callbackUrl=appUrl+"/api/video-production/complete";
    if(!appUrl)return NextResponse.json({error:"NEXT_PUBLIC_APP_URL is required for the production callback."},{status:503});
    const snapshot={
@@ -218,6 +247,7 @@ Do not generate a storyboard or visual prompts in this step. The approved narrat
      approved_at:new Date().toISOString(),
      approved_script_snapshot:approvedScript,
      approved_script_hash:scriptHash,
+     script_package:{...(existing.script_package??{}),scenes},
      video_segments:segments,
      video_production_status:"queued",
      video_verification:{stage:"awaiting_render",scriptHash,segmentCount}
