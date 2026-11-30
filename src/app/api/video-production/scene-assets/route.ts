@@ -40,7 +40,7 @@ export async function POST(request: Request) {
  const duration = Math.max(30, Math.min(60, Math.round(Number(script.estimatedDurationSeconds) || 42)));
  const savedScenes = Array.isArray(script.scenes) ? script.scenes as Array<Record<string, unknown>> : [];
  if (!savedScenes.length) return NextResponse.json({ error: "No approved storyboard exists. Re-approve the script to create a narration-aligned storyboard." }, { status: 409 });
- const words = (value: string) => String(value ?? "").normalize("NFKC").toLocaleLowerCase().replace(/[^\\p{L}\\p{N}]+/gu, " ").trim().split(/\\s+/).filter(Boolean);
+ const words = (value: string) => String(value ?? "").normalize("NFKC").toLocaleLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim().split(/\s+/).filter(Boolean);
  const expected = words(approvedNarration);
  const actual = words(savedScenes.map(scene => String(scene.narration ?? "")).join(" "));
  if (expected.length !== actual.length || expected.some((word, index) => word !== actual[index]))
