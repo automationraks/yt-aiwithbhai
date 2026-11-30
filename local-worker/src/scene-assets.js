@@ -73,14 +73,17 @@ export async function ensureSceneAssets({db,job,segments,workerId,logEvent}){
  const rows=segments.map((segment,index)=>({
   owner_id:job.owner_id,workspace_id:idea.channel_workspace_id,idea_id:job.idea_id,sequence:index+1,
   prompt:String(segment.visualPrompt??"").trim(),negative_prompt:"generic abstract technology, unrelated objects, random flowchart, text, logos, watermark",
-  provider:"cloudflare-workers-ai",status:"queued",
+  provider:"cloudflare-workers-ai",status:"queued",attempts:0,max_attempts:3,asset_storage_path:null,asset_url:null,error_message:null,claimed_by:null,lease_expires_at:null,
   metadata:{narration:String(segment.narration??""),cameraMotion:segment.cameraMotion??null,overlayText:segment.onScreenText??null,approvedScriptHash:job.scriptHash,source:"approved_storyboard"}
  }));
  if(rows.some(row=>!row.prompt||!row.metadata.narration))throw new Error("Every approved scene must have both a specific visual prompt and exact narration before image generation.");
- const missing=rows.filter(row=>!bySequence.has(row.sequence));
- if(missing.length){
-  const {error}=await db.from("scene_asset_jobs").upsert(missing,{onConflict:"owner_id,idea_id,sequence"});
-  if(error)throw new Error("Could not create scene image jobs: "+error.message);
+ const staleOrMissing=rows.filter(row=>{
+  const previous=bySequence.get(row.sequence);
+  return !previous||previous.metadata?.approvedScriptHash!==job.scriptHash||previous.metadata?.narration!==row.metadata.narration||previous.prompt!==row.prompt;
+ });
+ if(staleOrMissing.length){
+  const {error}=await db.from("scene_asset_jobs").upsert(staleOrMissing,{onConflict:"owner_id,idea_id,sequence"});
+  if(error)throw new Error("Could not create or refresh scene image jobs: "+error.message);
  }
  const {data:all,error:allError}=await db.from("scene_asset_jobs").select("*").eq("owner_id",job.owner_id).eq("idea_id",job.idea_id).order("sequence",{ascending:true});
  if(allError)throw new Error("Could not reload scene image jobs: "+allError.message);
