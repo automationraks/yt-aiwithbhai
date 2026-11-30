@@ -42,7 +42,19 @@ function terminal(p,headline,detail){
  return `${rounded(55,320,970,800,"#081522","#294d70")}${rounded(55,320,970,92,"#183653","#183653")}${[0,1,2].map(i=>circle(100+i*42,366,11,[palette.red,palette.amber,palette.green][i])).join("")}${text("SYSTEM TRACE  /  REQUEST 00841",205,378,22,palette.white)}${rows.map((r,i)=>`<rect x="92" y="${470+i*88}" width="890" height="66" rx="12" fill="${i===Math.floor(p*rows.length)? "#214a62":"#10243a"}" opacity=".95"/>${text(String(i+1).padStart(2,"0"),125,512+i*88,20,palette.cyan)}${text(r,185,512+i*88,20,i===Math.floor(p*rows.length)?palette.green:palette.white,550)}`).join("")}${text(headline,540,1200,30,palette.white,700,"middle")}${text(detail,540,1250,20,palette.muted,500,"middle")}`;
 }
 function datacenter(p,headline,detail){
- return `${[0,1,2,3].map(i=>{const x=100+i*230;return `${rounded(x,480,175,520,"#10243a","#315778")}${Array.from({length:5},(_,j)=>`<rect x="${x+22}" y="${520+j*86}" width="130" height="62" rx="10" fill="#0a1726" stroke="#315778"/>${[0,1,2].map(k=>circle(x+42+k*32,550+j*86,6,(i+j+k+Math.floor(p*8))%3===0?palette.green:palette.cyan,.9)).join("")}`).join("")}`).join("")}${Array.from({length:22},(_,i)=>{const x=120+(i*83)%850,y=350+((i*137)%850);return circle(x,y,3+(i%3),i%2?palette.cyan:palette.purple,.3+((p+i*.11)%0.6));}).join("")}${text("COMPUTE IN MOTION",540,1160,36,palette.white,700,"middle")}${text(headline,540,1230,26,palette.cyan,650,"middle")}`;
+ const racks=[0,1,2,3].map(i=>{
+  const x=100+i*230;
+  const slots=Array.from({length:5},(_,j)=>{
+   const lights=[0,1,2].map(k=>circle(x+42+k*32,550+j*86,6,(i+j+k+Math.floor(p*8))%3===0?palette.green:palette.cyan,.9)).join("");
+   return `<rect x="${x+22}" y="${520+j*86}" width="130" height="62" rx="10" fill="#0a1726" stroke="#315778"/>${lights}`;
+  }).join("");
+  return `${rounded(x,480,175,520,"#10243a","#315778")}${slots}`;
+ }).join("");
+ const particles=Array.from({length:22},(_,i)=>{
+  const x=120+(i*83)%850,y=350+((i*137)%850);
+  return circle(x,y,3+(i%3),i%2?palette.cyan:palette.purple,.3+((p+i*.11)%0.6));
+ }).join("");
+ return `${racks}${particles}${text("COMPUTE IN MOTION",540,1160,36,palette.white,700,"middle")}${text(headline,540,1230,26,palette.cyan,650,"middle")}`;
 }
 function human(p,headline,detail){
  const pulse=1+Math.sin(p*6.28)*.04;
