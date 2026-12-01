@@ -41,14 +41,14 @@ async function validateImage({image,narration,prompt,sequence}){
    {type:"text",text:"Scene "+sequence+". Exact spoken narration: \""+narration+"\". Required visual direction: \""+prompt+"\". Judge only visible evidence. Does the image show the concrete subject or action described, not just the same broad topic? Passing requires relevant=true and score>=72. Return numeric score and concise reason."},
    {type:"image_url",image_url:{url:"data:image/jpeg;base64,"+base64}}
   ]}
- ],max_tokens:220,temperature:0});
+ ],guided_json:{type:"object",properties:{relevant:{type:"boolean"},score:{type:"integer",minimum:0,maximum:100},reason:{type:"string"}},required:["relevant","score","reason"],additionalProperties:false},max_tokens:220,temperature:0});
  const output=responseText(result);
  const match=output.match(/\{[\s\S]*\}/);
  if(!match)throw new Error("Scene visual validator returned unreadable output: "+output.slice(0,300));
  let verdict;
  try{verdict=JSON.parse(match[0]);}catch{throw new Error("Scene visual validator returned invalid JSON.");}
  const score=Number(verdict.score);
- if(typeof verdict.relevant!=="boolean"||!Number.isFinite(score)||score<0||score>100||typeof verdict.reason!=="string")throw new Error("Scene visual validator returned an incomplete verdict (required: boolean relevant, numeric score 0-100, and reason).");
+ if(typeof verdict.relevant!=="boolean"||!Number.isFinite(score)||score<0||score>100||typeof verdict.reason!=="string")throw new Error("Scene visual validator returned an invalid structured response. Raw model output: "+output.slice(0,700));
  if(verdict.relevant!==true||score<72)throw new Error("Scene "+sequence+" failed visual relevance validation (score "+score+"/100): "+verdict.reason.slice(0,300));
  return {score,reason:verdict.reason};
 }
