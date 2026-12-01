@@ -36,25 +36,29 @@ function responseText(result){
 async function validateImage({image,narration,prompt,sequence}){
  const base64=image.toString("base64");
  const result=await runModel(VISION_MODEL,{messages:[
-  {role:"system",content:"You are a strict visual quality inspector for documentary video scenes. Compare the actual image with the exact narration and intended visual. Return JSON only: {\"relevant\":boolean,\"score\":number,\"reason\":string}. Score 0-100. Reject generic technology backgrounds, unrelated subjects, unreadable UI, diagrams that do not depict the narration, and images that merely share a broad topic."},
+  {role:"system",content:"You are a strict visual quality inspector for documentary video scenes. Inspect the image itself and compare it with the exact narration and intended visual. Return one JSON object only with all required keys: {\"relevant\":boolean,\"score\":integer 0-100,\"reason\":string}. Never omit score. Reject generic technology backgrounds, unrelated subjects, unreadable UI, and images that merely share a broad topic."},
   {role:"user",content:[
-   {type:"text",text:`Scene ${sequence}. Exact narration: ${narration}. Intended visual: ${prompt}. Does the image visibly depict the specific people, objects, setting or action required by this narration? Return relevant=true only if strongly aligned. Minimum passing score: 72.`},
-   {type:"image_url",image_url:{url:`data:image/jpeg;base64,${base64}`}}
+   {type:"text",text:"Scene "+sequence+". Exact spoken narration: \""+narration+"\". Required visual direction: \""+prompt+"\". Judge only visible evidence. Does the image show the concrete subject or action described, not just the same broad topic? Passing requires relevant=true and score>=72. Return numeric score and concise reason."},
+   {type:"image_url",image_url:{url:"data:image/jpeg;base64,"+base64}}
   ]}
- ],max_tokens:180,temperature:0});
- const text=responseText(result);
- const match=text.match(/\{[\s\S]*\}/);
- if(!match)throw new Error("Scene visual validator returned an unreadable response: "+text.slice(0,300));
+ ],max_tokens:220,temperature:0});
+ const output=responseText(result);
+ const match=output.match(/\{[\s\S]*\}/);
+ if(!match)throw new Error("Scene visual validator returned unreadable output: "+output.slice(0,300));
  let verdict;
  try{verdict=JSON.parse(match[0]);}catch{throw new Error("Scene visual validator returned invalid JSON.");}
- if(verdict.relevant!==true||Number(verdict.score)<72)throw new Error(`Scene ${sequence} failed visual relevance validation (${verdict.score??"no score"}): ${String(verdict.reason??"Image does not match narration").slice(0,300)}`);
- return {score:Number(verdict.score),reason:String(verdict.reason??"Relevant scene image")};
+ const score=Number(verdict.score);
+ if(typeof verdict.relevant!=="boolean"||!Number.isFinite(score)||score<0||score>100||typeof verdict.reason!=="string")throw new Error("Scene visual validator returned an incomplete verdict (required: boolean relevant, numeric score 0-100, and reason).");
+ if(verdict.relevant!==true||score<72)throw new Error("Scene "+sequence+" failed visual relevance validation (score "+score+"/100): "+verdict.reason.slice(0,300));
+ return {score,reason:verdict.reason};
 }
 async function generateValidatedScene({prompt,negativePrompt,narration,sequence}){
  let lastError;
- for(let attempt=1;attempt<=2;attempt++){
+ for(let attempt=1;attempt<=3;attempt++){
   try{
-   const result=await runModel(IMAGE_MODEL,{prompt:`${String(prompt).slice(0,1450)}. Vertical documentary composition, photorealistic, cinematic natural lighting, clear single focal subject, detailed real-world environment. Compose all essential subjects and action inside the central vertical 9:16 crop-safe area. No text, logos or watermark. Avoid generic abstract AI imagery. Exclude: ${negativePrompt||"generic abstract technology, random flowchart, unrelated people, text, logo, watermark"}.`,steps:4});
+   const correction=lastError?" Previous candidate was rejected by visual QA: "+lastError.message+". Correct this exact mismatch; make the narrated subject or action unmistakable.":"";
+   const generationPrompt="Create one literal documentary photograph illustrating this exact spoken narration: \""+String(narration).slice(0,900)+"\". Required scene direction: \""+String(prompt).slice(0,1100)+"\". The narration is the source of truth; do not replace its subject or action with a generic image. Depict the key concrete subject/action prominently in a realistic setting. Do not create abstract technology backgrounds, unrelated people, decorative imagery or generic flowcharts."+correction+" Vertical 9:16, photorealistic, cinematic natural lighting, clear focal subject, detailed real-world environment. Keep essential subjects in the central crop-safe area. No text, logos or watermark. Exclude: "+(negativePrompt||"generic abstract technology, random flowchart, unrelated people, text, logo, watermark")+".";
+   const result=await runModel(IMAGE_MODEL,{prompt:generationPrompt.slice(0,3000),steps:4});
    const rawImage=decodeImage(result);
    const image=await sharp(rawImage).resize(1024,1792,{fit:"cover",position:"attention"}).jpeg({quality:90,mozjpeg:true}).toBuffer();
    const validation=await validateImage({image,narration,prompt,sequence});
