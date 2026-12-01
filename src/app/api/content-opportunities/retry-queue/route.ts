@@ -42,6 +42,24 @@ export async function POST(request: Request) {
   }
 
   const now = new Date().toISOString();
+
+  // A manual render retry must also release scene-image jobs that exhausted
+  // their own retry budget. Keep already-completed, narration-validated images.
+  const { error: sceneResetError } = await db.from("scene_asset_jobs").update({
+    status: "queued",
+    attempts: 0,
+    error_message: null,
+    claimed_by: null,
+    lease_expires_at: null,
+    updated_at: now
+  }).eq("owner_id", user.id).eq("idea_id", idea.id).eq("status", "failed");
+  if (sceneResetError) {
+    return NextResponse.json({
+      error: "Could not reset failed scene-image attempts. The render job was not requeued.",
+      details: sceneResetError.message
+    }, { status: 500 });
+  }
+
   const { data: updatedJob, error: updateError } = await db.from("video_render_jobs").update({
     status: "queued",
     attempts: 0,
