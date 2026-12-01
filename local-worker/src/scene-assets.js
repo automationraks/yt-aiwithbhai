@@ -121,7 +121,7 @@ export async function ensureSceneAssets({db,job,segments,workerId,logEvent}){
     error_message:reason,
     metadata:{...(row.metadata??{}),visualMode:"narration_motion_graphics",imageGenerationDisabled:true,skippedAt:new Date().toISOString()},
     updated_at:new Date().toISOString()
-   }).eq("id",row.id).neq("status","completed");
+   }).eq("id",row.id).eq("status",row.status);
    if(skipError)throw new Error("Could not select motion graphics for scene "+row.sequence+": "+skipError.message);
    continue;
   }
