@@ -29,8 +29,17 @@ function decodeImage(result){
  return Buffer.from(raw.replace(/^data:image[^,]*,/,""),"base64");
 }
 function responseText(result){
+ // Cloudflare Workers AI chat models return an OpenAI-compatible envelope:
+ // { choices: [{ message: { content: "{...json...}" } }] }.
+ // Extract the assistant content before parsing the vision verdict.
+ if(typeof result==="string")return result;
  if(typeof result?.response==="string")return result.response;
  if(typeof result?.result?.response==="string")return result.result.response;
+ const content=result?.choices?.[0]?.message?.content;
+ if(typeof content==="string")return content;
+ if(Array.isArray(content))return content.map(part=>typeof part==="string"?part:part?.text??"").join("\\n");
+ const nested=result?.result?.choices?.[0]?.message?.content;
+ if(typeof nested==="string")return nested;
  return JSON.stringify(result);
 }
 async function validateImage({image,narration,prompt,sequence}){
