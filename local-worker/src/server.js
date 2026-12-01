@@ -84,6 +84,8 @@ async function processRenderJob(row){
  const segments=j.segments.map(s=>({...s,durationSeconds:Number(s.durationSeconds)})),planTotal=segments.reduce((n,s)=>n+s.durationSeconds,0);
  if(target<30||target>60||Math.abs(planTotal-target)>1.5)throw new Error("Segment timeline must total 30–60 seconds and match the target duration.");
  await logEvent(row,"segment_render_started","segment_rendering","started","Rendering the approved storyboard into ordered video segments.",{segmentCount:segments.length});
+ // Prepare optional photorealistic scene assets. Relevance failures are
+ // converted into an explicit motion-graphics mode by ensureSceneAssets().
  await ensureSceneAssets({db,job:row,segments,workerId,logEvent});
  const {data:sceneAssets,error:sceneAssetError}=await db.from("scene_asset_jobs").select("sequence,asset_storage_path,status")
   .eq("owner_id",row.owner_id).eq("idea_id",row.idea_id).eq("status","completed").order("sequence",{ascending:true});
@@ -91,14 +93,14 @@ async function processRenderJob(row){
  for(const asset of sceneAssets??[]){
   if(!asset.asset_storage_path)continue;
   const {data:blob,error:downloadError}=await db.storage.from("generated-videos").download(asset.asset_storage_path);
-  if(downloadError)throw new Error("Could not download generated scene asset "+asset.sequence+": "+downloadError.message);
-  const local=path.join(work,"scene-"+String(asset.sequence).padStart(2,"0")+".png");
+  if(downloadError)throw new Error("Could not download validated scene asset "+asset.sequence+": "+downloadError.message);
+  const local=path.join(work,"scene-"+String(asset.sequence).padStart(2,"0")+".jpg");
   await fs.writeFile(local,Buffer.from(await blob.arrayBuffer()));
   const segment=segments.find(x=>x.sequence===asset.sequence);
   if(segment)segment.visualAssetPath=local;
  }
- const missingVisuals=segments.filter(segment=>!segment.visualAssetPath);
- if(missingVisuals.length)throw new Error("Rendering stopped: generated, narration-validated images are missing for scene(s) "+missingVisuals.map(segment=>segment.sequence).join(", ")+". Generic fallback visuals are disabled for this pipeline.");
+ // No image is not a render failure: renderConceptFrames creates an
+ // animated narration-specific graphic for scenes without a validated photo.
  const rendered=await renderSegments({job:{...j,segments},workDir:work,stockDir:stock,ffmpeg,ffprobe});
  await logEvent(row,"segment_render_completed","segment_rendering","completed","All video segments rendered in sequence.",{segmentCount:rendered.clips.length});
  const srt=path.join(work,"captions.srt");await writeApprovedScriptSubtitles(j.approvedScript,await probe(adjusted),srt);

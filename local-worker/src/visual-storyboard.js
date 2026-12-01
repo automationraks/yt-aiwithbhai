@@ -21,6 +21,7 @@ const line=(x1,y1,x2,y2,color=palette.cyan,width=5,opacity=1)=>`<path d="M${x1} 
 
 function chooseScene(segment,index,previousKind=null){
  const s=[segment.visualPrompt,segment.narration,segment.onScreenText].join(" ").toLowerCase();
+ if(/ai coding|coding assistant|code assistant|copilot|code generation|generate code|developer tool|pair programming|autocomplete/.test(s))return "ai-coding";
  if(/dashboard|analytics|metric|kpi|conversion|revenue|latency|accuracy|score|chart/.test(s))return "dashboard";
  if(/code|api|json|query|sql|terminal|developer|function|token/.test(s))return "terminal";
  if(/server|datacenter|data center|gpu|model serving|inference|cloud|compute/.test(s))return "datacenter";
@@ -40,6 +41,14 @@ function dashboard(p,headline,detail){
 function terminal(p,headline,detail){
  const rows=["POST /v1/recommendations","{ user_id: 4821, context: 'running shoes' }","embed(query) → vector[1536]","retrieve(top_k=100) → candidates","rerank(candidates, context)","return ranked_results"];
  return `${rounded(55,320,970,800,"#081522","#294d70")}${rounded(55,320,970,92,"#183653","#183653")}${[0,1,2].map(i=>circle(100+i*42,366,11,[palette.red,palette.amber,palette.green][i])).join("")}${text("SYSTEM TRACE  /  REQUEST 00841",205,378,22,palette.white)}${rows.map((r,i)=>`<rect x="92" y="${470+i*88}" width="890" height="66" rx="12" fill="${i===Math.floor(p*rows.length)? "#214a62":"#10243a"}" opacity=".95"/>${text(String(i+1).padStart(2,"0"),125,512+i*88,20,palette.cyan)}${text(r,185,512+i*88,20,i===Math.floor(p*rows.length)?palette.green:palette.white,550)}`).join("")}${text(headline,540,1200,30,palette.white,700,"middle")}${text(detail,540,1250,20,palette.muted,500,"middle")}`;
+}
+function aiCoding(p,headline,detail){
+ const pulse=Math.floor(p*8);
+ const promptLines=["Build a service that summarizes support tickets","Use the approved model endpoint","Add retries, tracing and safe fallbacks"];
+ const codeLines=["async function summarize(ticket) {","  const context = await retrieve(ticket);","  const answer = await assistant.generate({","    context, policy: \"support-v2\"","  });","  return validateAndTrace(answer);","}"];
+ const prompt=promptLines.map((v,i)=>`${rounded(90,360+i*105,900,78,i===pulse%3?"#183b52":"#10243a",i===pulse%3?palette.cyan:"#294d70")}${text(v,125,410+i*105,21,palette.white,550)}`).join("");
+ const code=codeLines.map((v,i)=>`<rect x="125" y="${760+i*57}" width="830" height="45" rx="9" fill="${i===pulse%7?"#214a62":"#0a1726"}"/>${text(v,155,790+i*57,19,i===pulse%7?palette.green:palette.white,550)}`).join("");
+ return `${rounded(65,300,950,1010,"#081522","#315778")}${rounded(90,330,900,70,"#183653","#183653")}${text("AI CODING ASSISTANT  /  EDITOR",125,375,22,palette.cyan,700)}${rounded(90,430,900,330,"#10243a","#315778")}${text("DEVELOPER REQUEST",125,475,20,palette.purple,700)}${prompt}${rounded(90,790,900,465,"#0a1726","#315778")}${text("GENERATED CODE  /  LIVE SUGGESTIONS",125,835,20,palette.green,700)}${code}${text("PROMPT → AI SUGGESTION → REVIEWED CODE",540,1370,22,palette.white,650,"middle")}${text(headline,540,1440,23,palette.cyan,650,"middle")}${text(detail,540,1490,18,palette.muted,500,"middle")}`;
 }
 function datacenter(p,headline,detail){
  const racks=[0,1,2,3].map(i=>{
@@ -74,6 +83,7 @@ function timeline(p,headline,detail){
  return `${labels.map((v,i)=>{const x=130+i*275,active=i<=Math.floor(p*4);return `${circle(x,690,68,active?palette.cyan:palette.panel2,1)}${text(String(i+1),x,702,34,active?palette.bg:palette.white,800,"middle")}${text(v,x,820,19,active?palette.green:palette.muted,700,"middle")}${i<3?line(x+75,690,x+200,690,palette.blue,7,.65):""}`;}).join("")}${rounded(115,940,850,210,palette.panel,palette.blue)}${text(headline,540,1020,30,palette.white,700,"middle")}${text(detail,540,1080,21,palette.muted,550,"middle")}`;
 }
 function sceneBody(kind,p,headline,detail){
+ if(kind==="ai-coding")return aiCoding(p,headline,detail);
  if(kind==="dashboard")return dashboard(p,headline,detail);
  if(kind==="terminal")return terminal(p,headline,detail);
  if(kind==="datacenter")return datacenter(p,headline,detail);
