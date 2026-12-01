@@ -52,10 +52,13 @@ async function validateImage({image,narration,prompt,sequence}){
   ]}
  ],guided_json:{type:"object",properties:{relevant:{type:"boolean"},score:{type:"integer",minimum:0,maximum:100},reason:{type:"string"}},required:["relevant","score","reason"],additionalProperties:false},max_tokens:220,temperature:0});
  const output=responseText(result);
- const match=output.match(/\{[\s\S]*\}/);
- if(!match)throw new Error("Scene visual validator returned unreadable output: "+output.slice(0,300));
  let verdict;
- try{verdict=JSON.parse(match[0]);}catch{throw new Error("Scene visual validator returned invalid JSON.");}
+ try{verdict=JSON.parse(output.trim().replace(/^\x60\x60\x60(?:json)?\s*/i,"").replace(/\s*\x60\x60\x60$/,""));}
+ catch{
+  const match=output.match(/\{[\s\S]*\}/);
+  if(!match)throw new Error("Scene visual validator returned unreadable assistant content: "+output.slice(0,500));
+  try{verdict=JSON.parse(match[0]);}catch{throw new Error("Scene visual validator returned invalid assistant JSON: "+output.slice(0,500));}
+ }
  const score=Number(verdict.score);
  if(typeof verdict.relevant!=="boolean"||!Number.isFinite(score)||score<0||score>100||typeof verdict.reason!=="string")throw new Error("Scene visual validator returned an invalid structured response. Raw model output: "+output.slice(0,700));
  if(verdict.relevant!==true||score<72)throw new Error("Scene "+sequence+" failed visual relevance validation (score "+score+"/100): "+verdict.reason.slice(0,300));
