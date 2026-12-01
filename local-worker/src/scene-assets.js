@@ -111,6 +111,20 @@ export async function ensureSceneAssets({db,job,segments,workerId,logEvent}){
   if(row.status==="skipped"&&row.metadata?.visualMode==="narration_motion_graphics")continue;
   const segment=segments[Number(row.sequence)-1];
   if(!segment)throw new Error("Unexpected scene image sequence "+row.sequence);
+  // New default: do not call diffusion/vision models. The renderer builds
+  // deterministic animated motion graphics from the approved narration.
+  // Photorealistic image generation is an explicit opt-in experiment only.
+  if(process.env.ENABLE_SCENE_IMAGE_GENERATION!=="true"){
+   const reason="Optional photorealistic image generation is disabled; using narration-driven motion graphics.";
+   const {error:skipError}=await db.from("scene_asset_jobs").update({
+    status:"skipped",asset_storage_path:null,asset_url:null,claimed_by:null,lease_expires_at:null,
+    error_message:reason,
+    metadata:{...(row.metadata??{}),visualMode:"narration_motion_graphics",imageGenerationDisabled:true,skippedAt:new Date().toISOString()},
+    updated_at:new Date().toISOString()
+   }).eq("id",row.id).neq("status","completed");
+   if(skipError)throw new Error("Could not select motion graphics for scene "+row.sequence+": "+skipError.message);
+   continue;
+  }
   if(row.status==="failed"&&Number(row.attempts??0)>=Number(row.max_attempts??3)){
    const reason=String(row.error_message||"Image generation retry limit exhausted");
    const {error:skipError}=await db.from("scene_asset_jobs").update({
