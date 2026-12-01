@@ -106,9 +106,36 @@ export async function ensureSceneAssets({db,job,segments,workerId,logEvent}){
  if((all??[]).length!==segments.length)throw new Error("Scene image job count does not match the approved storyboard.");
  for(const row of all??[]){
   if(row.status==="completed"&&row.asset_storage_path)continue;
+  // A previous attempt may already have selected the deterministic fallback.
+  // Keep that decision stable for this approved script instead of retrying it.
+  if(row.status==="skipped"&&row.metadata?.visualMode==="narration_motion_graphics")continue;
   const segment=segments[Number(row.sequence)-1];
   if(!segment)throw new Error("Unexpected scene image sequence "+row.sequence);
-  if(row.status==="failed"&&Number(row.attempts??0)>=Number(row.max_attempts??3))throw new Error("Scene "+row.sequence+" exhausted its image-generation retry limit. Requeue the scene storyboard to reset attempts.");
+  // New default: do not call diffusion/vision models. The renderer builds
+  // deterministic animated motion graphics from the approved narration.
+  // Photorealistic image generation is an explicit opt-in experiment only.
+  if(process.env.ENABLE_SCENE_IMAGE_GENERATION!=="true"){
+   const reason="Optional photorealistic image generation is disabled; using narration-driven motion graphics.";
+   const {error:skipError}=await db.from("scene_asset_jobs").update({
+    status:"skipped",asset_storage_path:null,asset_url:null,claimed_by:null,lease_expires_at:null,
+    error_message:reason,
+    metadata:{...(row.metadata??{}),visualMode:"narration_motion_graphics",imageGenerationDisabled:true,skippedAt:new Date().toISOString()},
+    updated_at:new Date().toISOString()
+   }).eq("id",row.id).eq("status",row.status);
+   if(skipError)throw new Error("Could not select motion graphics for scene "+row.sequence+": "+skipError.message);
+   continue;
+  }
+  if(row.status==="failed"&&Number(row.attempts??0)>=Number(row.max_attempts??3)){
+   const reason=String(row.error_message||"Image generation retry limit exhausted");
+   const {error:skipError}=await db.from("scene_asset_jobs").update({
+    status:"skipped",asset_storage_path:null,asset_url:null,claimed_by:null,lease_expires_at:null,
+    metadata:{...(row.metadata??{}),visualMode:"narration_motion_graphics",imageRejected:true,imageRejectionReason:reason.slice(0,500),skippedAt:new Date().toISOString()},
+    updated_at:new Date().toISOString()
+   }).eq("id",row.id).eq("status","failed");
+   if(skipError)throw new Error("Could not switch exhausted scene "+row.sequence+" to motion graphics: "+skipError.message);
+   await logEvent(job,"scene_image_generation_skipped","scene_image_generation","skipped","Scene image retry budget was exhausted; using narration-driven motion graphics.",{sequence:row.sequence,visualMode:"narration_motion_graphics",imageError:reason.slice(0,500)});
+   continue;
+  }
   if(row.status==="processing"&&row.lease_expires_at&&new Date(row.lease_expires_at).getTime()>Date.now())throw new Error("Scene "+row.sequence+" is currently leased by another worker.");
   let claimQuery=db.from("scene_asset_jobs").update({status:"processing",provider:"cloudflare-workers-ai",claimed_by:workerId,lease_expires_at:new Date(Date.now()+20*60*1000).toISOString(),attempts:Number(row.attempts??0)+1,updated_at:new Date().toISOString(),error_message:null}).eq("id",row.id).eq("status",row.status);
   if(row.status==="processing")claimQuery=claimQuery.lt("lease_expires_at",new Date().toISOString());
@@ -127,12 +154,19 @@ export async function ensureSceneAssets({db,job,segments,workerId,logEvent}){
    await logEvent(job,"scene_image_generation_completed","scene_image_generation","completed","Scene image generated and passed image-to-narration relevance validation.",{sequence:row.sequence,validationScore:generated.validation.score,model:IMAGE_MODEL});
   }catch(error){
    const message=error instanceof Error?error.message:"Unknown scene image generation error";
-   await db.from("scene_asset_jobs").update({status:"failed",claimed_by:null,lease_expires_at:null,error_message:message.slice(0,1000),updated_at:new Date().toISOString()}).eq("id",row.id).eq("claimed_by",workerId);
-   await logEvent(job,"scene_image_generation_failed","scene_image_generation","failed","Scene image generation or visual relevance validation failed.",{sequence:row.sequence,error:message.slice(0,700)});
-   throw new Error(`Scene ${row.sequence} was not rendered because its image failed visual validation: ${message}`);
+   // Diffusion images are optional. A failed or irrelevant image switches to
+   // narration-driven animated motion graphics instead of aborting the video.
+   const {error:skipError}=await db.from("scene_asset_jobs").update({
+    status:"skipped",asset_storage_path:null,asset_url:null,claimed_by:null,lease_expires_at:null,
+    error_message:message.slice(0,1000),
+    metadata:{...(row.metadata??{}),visualMode:"narration_motion_graphics",imageRejected:true,imageRejectionReason:message.slice(0,500),imageModel:IMAGE_MODEL,skippedAt:new Date().toISOString()},
+    updated_at:new Date().toISOString()
+   }).eq("id",row.id).eq("claimed_by",workerId);
+   if(skipError)throw new Error("Could not switch scene "+row.sequence+" to narration-driven motion graphics: "+skipError.message);
+   await logEvent(job,"scene_image_generation_skipped","scene_image_generation","skipped","Photorealistic image was unavailable or failed relevance QA; rendering this scene with narration-driven animated motion graphics instead.",{sequence:row.sequence,visualMode:"narration_motion_graphics",imageError:message.slice(0,700)});
   }
  }
- const {data:verified,error:verifyError}=await db.from("scene_asset_jobs").select("sequence,status,asset_storage_path").eq("owner_id",job.owner_id).eq("idea_id",job.idea_id).eq("status","completed").order("sequence",{ascending:true});
- if(verifyError||!verified||verified.length!==segments.length||verified.some((row,index)=>Number(row.sequence)!==index+1||!row.asset_storage_path))throw new Error("Scene image validation incomplete: every scene must have one approved generated image. Rendering stopped to prevent generic fallback visuals.");
+ const {data:verified,error:verifyError}=await db.from("scene_asset_jobs").select("sequence,status,asset_storage_path,metadata").eq("owner_id",job.owner_id).eq("idea_id",job.idea_id).in("status",["completed","skipped"]).order("sequence",{ascending:true});
+ if(verifyError||!verified||verified.length!==segments.length||verified.some((row,index)=>Number(row.sequence)!==index+1||(row.status==="completed"&&!row.asset_storage_path)||(row.status==="skipped"&&row.metadata?.visualMode!=="narration_motion_graphics")))throw new Error("Scene visual preparation incomplete: every scene must have either a validated image or a narration-driven motion-graphics plan.");
  return verified;
 }
