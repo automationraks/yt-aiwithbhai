@@ -106,9 +106,22 @@ export async function ensureSceneAssets({db,job,segments,workerId,logEvent}){
  if((all??[]).length!==segments.length)throw new Error("Scene image job count does not match the approved storyboard.");
  for(const row of all??[]){
   if(row.status==="completed"&&row.asset_storage_path)continue;
+  // A previous attempt may already have selected the deterministic fallback.
+  // Keep that decision stable for this approved script instead of retrying it.
+  if(row.status==="skipped"&&row.metadata?.visualMode==="narration_motion_graphics")continue;
   const segment=segments[Number(row.sequence)-1];
   if(!segment)throw new Error("Unexpected scene image sequence "+row.sequence);
-  if(row.status==="failed"&&Number(row.attempts??0)>=Number(row.max_attempts??3))throw new Error("Scene "+row.sequence+" exhausted its image-generation retry limit. Requeue the scene storyboard to reset attempts.");
+  if(row.status==="failed"&&Number(row.attempts??0)>=Number(row.max_attempts??3)){
+   const reason=String(row.error_message||"Image generation retry limit exhausted");
+   const {error:skipError}=await db.from("scene_asset_jobs").update({
+    status:"skipped",asset_storage_path:null,asset_url:null,claimed_by:null,lease_expires_at:null,
+    metadata:{...(row.metadata??{}),visualMode:"narration_motion_graphics",imageRejected:true,imageRejectionReason:reason.slice(0,500),skippedAt:new Date().toISOString()},
+    updated_at:new Date().toISOString()
+   }).eq("id",row.id).eq("status","failed");
+   if(skipError)throw new Error("Could not switch exhausted scene "+row.sequence+" to motion graphics: "+skipError.message);
+   await logEvent(job,"scene_image_generation_skipped","scene_image_generation","skipped","Scene image retry budget was exhausted; using narration-driven motion graphics.",{sequence:row.sequence,visualMode:"narration_motion_graphics",imageError:reason.slice(0,500)});
+   continue;
+  }
   if(row.status==="processing"&&row.lease_expires_at&&new Date(row.lease_expires_at).getTime()>Date.now())throw new Error("Scene "+row.sequence+" is currently leased by another worker.");
   let claimQuery=db.from("scene_asset_jobs").update({status:"processing",provider:"cloudflare-workers-ai",claimed_by:workerId,lease_expires_at:new Date(Date.now()+20*60*1000).toISOString(),attempts:Number(row.attempts??0)+1,updated_at:new Date().toISOString(),error_message:null}).eq("id",row.id).eq("status",row.status);
   if(row.status==="processing")claimQuery=claimQuery.lt("lease_expires_at",new Date().toISOString());
