@@ -1,7 +1,6 @@
 import { NextResponse } from "next/server";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { getActiveWorkspace } from "@/lib/workspaces/context";
-import { generateResearchJson } from "@/lib/ai/research";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 export async function GET() {
