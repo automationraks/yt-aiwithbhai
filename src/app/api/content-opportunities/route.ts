@@ -198,7 +198,7 @@ Do not generate a storyboard or visual prompts in this step. The approved narrat
    const regenerationInput={brand:"AIWithBh@i",title:idea.title,hook:idea.hook,topic:idea.topic,outline:idea.outline,industry:idea.industry,problem:idea.problem,architectureAngle:idea.architecture_angle,sourceReferences:idea.source_references,existingScriptPackage:idea.script_package,ownerInstructions:comments,optionalOwnerEditedNarration:typeof body.editedNarration==="string"?body.editedNarration.slice(0,5000):""};
    let generated:Awaited<ReturnType<typeof generateResearchJson>>;
    try{generated=await generateResearchJson(system,JSON.stringify(regenerationInput));}
-   catch(firstError){
+   catch{
     const compact=`Return valid JSON only. Create a fresh 42-second Indian-English tech documentary short about the supplied topic. JSON keys: title,hook,outline,topic,scriptPackage. scriptPackage keys: complexity,estimatedDurationSeconds (42),script,voiceover,instagramCaption,hashtags,youtubeTitle,youtubeDescription,videoStyle. Script and voiceover identical. Do not return scenes or visual prompts in this script-writing pass. No unsupported facts.`;
     try{generated=await generateResearchJson(compact,JSON.stringify(regenerationInput));}
     catch(retryError){throw new Error("Content generation failed after retry: "+(retryError instanceof Error?retryError.message:"unknown AI error"));}
