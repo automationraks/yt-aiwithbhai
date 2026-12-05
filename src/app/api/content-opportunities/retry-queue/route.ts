@@ -23,8 +23,11 @@ export async function POST(request: Request) {
   if (idea.status !== "approved" || !idea.approved_script_hash) {
     return NextResponse.json({ error: "Only an approved idea with a frozen script can be retried." }, { status: 409 });
   }
-  if (idea.video_production_status === "processing" || idea.video_production_status === "ready") {
-    return NextResponse.json({ error: "This video is already processing or ready." }, { status: 409 });
+  // A ready idea may be deliberately re-rendered after a renderer build update.
+  // Only an active production state is blocked here; the render-job state below
+  // independently prevents dispatching a job already claimed by a worker.
+  if (idea.video_production_status === "processing") {
+    return NextResponse.json({ error: "This video is currently processing. Wait for the active render to finish." }, { status: 409 });
   }
 
   const { data: jobs, error: jobError } = await db.from("video_render_jobs")
