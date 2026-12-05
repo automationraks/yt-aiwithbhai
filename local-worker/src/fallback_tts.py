@@ -8,7 +8,7 @@ def main():
     if len(sys.argv) < 2:
         raise SystemExit("Usage: fallback_tts.py <edge|piper> [voice] [piper-model]")
     provider = sys.argv[1]
-    voice = sys.argv[2] if len(sys.argv) > 2 and sys.argv[2] else "en-IN-PrabhatNeural"
+    voice = sys.argv[2] if len(sys.argv) > 2 and sys.argv[2] else "en-US-GuyNeural"
     model = sys.argv[3] if len(sys.argv) > 3 and sys.argv[3] else "./models/piper/en_US-lessac-medium.onnx"
     text = sys.stdin.read().strip()
     if not text:
