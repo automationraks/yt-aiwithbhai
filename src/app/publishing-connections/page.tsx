@@ -5,7 +5,7 @@ import Link from "next/link";
 import { ArrowLeft, CheckCircle2, Clock3, Instagram, RefreshCw, ShieldAlert, Youtube, XCircle } from "lucide-react";
 
 type Platform = {
-  status: "connected" | "expiring_soon" | "expired" | "not_connected";
+  status: "connected" | "expiring_soon" | "expired" | "not_connected" | "reauthorization_required";
   connected: boolean;
   accountName: string | null;
   handle: string | null;
@@ -13,6 +13,7 @@ type Platform = {
   pageName?: string | null;
   lastVerifiedAt: string | null;
   tokenExpiresAt: string | null;
+  refreshTokenPresent?: boolean;
   scopes: string[];
 };
 type Payload = {
@@ -29,6 +30,7 @@ function dateLabel(value: string | null) {
 function Status({ status }: { status: Platform["status"] }) {
   if (status === "connected") return <span className="inline-flex items-center gap-1.5 text-emerald-300"><CheckCircle2 size={15}/>Connected</span>;
   if (status === "expiring_soon") return <span className="inline-flex items-center gap-1.5 text-amber-300"><Clock3 size={15}/>Expires within 7 days</span>;
+  if (status === "reauthorization_required") return <span className="inline-flex items-center gap-1.5 text-amber-300"><ShieldAlert size={15}/>Reconnect required · no refresh token</span>;
   if (status === "expired") return <span className="inline-flex items-center gap-1.5 text-red-300"><ShieldAlert size={15}/>Token expired · reconnect</span>;
   return <span className="inline-flex items-center gap-1.5 text-slate-400"><XCircle size={15}/>Not connected</span>;
 }
@@ -114,13 +116,15 @@ export default function PublishingConnectionsPage() {
               </div>
               <div className="mt-4 space-y-2 text-xs text-slate-400">
                 <div className="flex justify-between gap-3"><span>Last authorized / verified</span><span className="text-right">{dateLabel(p.lastVerifiedAt)}</span></div>
-                <div className="flex justify-between gap-3"><span>Token expiry</span><span className="text-right">{dateLabel(p.tokenExpiresAt)}</span></div>
+                <div className="flex justify-between gap-3"><span>{card.key === "youtube" ? "Access token expiry (auto-renews)" : "Token expiry"}</span><span className="text-right">{dateLabel(p.tokenExpiresAt)}</span></div>
                 <div className="flex justify-between gap-3"><span>Granted permissions</span><span>{p.scopes.length || 0}</span></div>
               </div>
               <div className="mt-5 flex flex-wrap gap-2">
                 <a href={card.connect} className="rounded-lg bg-cyan-500 px-4 py-2.5 text-xs font-semibold text-slate-950">{p.connected ? "Reconnect account" : card.button}</a>
                 {p.connected && <button onClick={() => void disconnect(card.key)} disabled={busy === card.key} className="rounded-lg border border-slate-700 px-4 py-2.5 text-xs disabled:opacity-50">{busy === card.key ? "Disconnecting…" : "Disconnect"}</button>}
               </div>
+              {card.key === "youtube" && p.status === "connected" && <p className="mt-3 text-xs text-emerald-300">A refresh token is stored. The one-hour access token is renewed automatically when required; its expiry does not mean you need to reconnect.</p>}
+              {p.status === "reauthorization_required" && <p className="mt-3 text-xs text-amber-300">No refresh token is stored. Reconnect YouTube and grant offline access before relying on automated publishing.</p>}
               {p.status === "expired" && <p className="mt-3 text-xs text-red-300">The stored authorization has expired. Reconnect before attempting to publish.</p>}
               {p.status === "expiring_soon" && <p className="mt-3 text-xs text-amber-300">Authorization expires soon. Reconnect now to avoid an interrupted publishing workflow.</p>}
             </article>;
