@@ -26,7 +26,7 @@ export async function POST(_request: Request, context: { params: Promise<{ id: s
     .select("id,status,dispatch_status")
     .eq("owner_id", user.id).eq("idea_id", id);
   if (targetError) return NextResponse.json({ error: "Could not verify publishing state.", details: targetError.message }, { status: 500 });
-  if ((targets ?? []).some((target) => ["published", "publishing"].includes(String(target.status)) || ["dispatching", "running"].includes(String(target.dispatch_status)))) {
+  if ((targets ?? []).some((target) => ["scheduled", "published", "publishing"].includes(String(target.status)) || ["dispatching", "running"].includes(String(target.dispatch_status)))) {
     return NextResponse.json({ error: "This video has an active or completed publishing record. Resolve its publishing schedule before discarding the video." }, { status: 409 });
   }
 
