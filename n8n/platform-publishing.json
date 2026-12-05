@@ -836,33 +836,11 @@
         ]
       ]
     },
-    "Upload YouTube video": {
-      "main": [
-        [
-          {
-            "node": "Callback - YouTube published",
-            "type": "main",
-            "index": 0
-          }
-        ]
-      ]
-    },
     "Create Instagram Reel container": {
       "main": [
         [
           {
             "node": "Instagram container created?",
-            "type": "main",
-            "index": 0
-          }
-        ]
-      ]
-    },
-    "Wait for Instagram processing": {
-      "main": [
-        [
-          {
-            "node": "Publish Instagram Reel",
             "type": "main",
             "index": 0
           }
