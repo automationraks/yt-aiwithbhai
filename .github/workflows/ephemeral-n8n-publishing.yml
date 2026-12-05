@@ -28,7 +28,7 @@ jobs:
         run: |
           set -euo pipefail
           jq -n --arg targetId "$TARGET_ID" --arg runId "$RUN_ID" '{targetId:$targetId,runId:$runId}' > "$RUNNER_TEMP/request.json"
-          curl --fail-with-body --silent --show-error --max-time 30 -X POST "$APP_URL/api/internal/ephemeral-n8n/publishing-payload" -H "Content-Type: application/json" -H "x-ephemeral-runner-secret: $RUNNER_SECRET" --data-binary @"$RUNNER_TEMP/request.json" -o "$RUNNER_TEMP/payload.json"
+          if ! curl --fail-with-body --silent --show-error --max-time 30 -X POST "$APP_URL/api/internal/ephemeral-n8n/publishing-payload" -H "Content-Type: application/json" -H "x-ephemeral-runner-secret: $RUNNER_SECRET" --data-binary @"$RUNNER_TEMP/request.json" -o "$RUNNER_TEMP/payload.json"; then\n            echo "Publishing payload request failed; API response:"\n            if [ -f "$RUNNER_TEMP/payload.json" ]; then cat "$RUNNER_TEMP/payload.json"; fi\n            exit 1\n          fi
       - name: Remove remote credentials and wait for workflow completion
         run: |
           set -euo pipefail
