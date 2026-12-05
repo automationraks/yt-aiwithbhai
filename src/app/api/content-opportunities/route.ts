@@ -267,7 +267,7 @@ Do not generate a storyboard or visual prompts in this step. The approved narrat
    // Remove legacy/generated scene records so the new manual 10-scene upload set starts clean.
    const {error:clearSceneError}=await s.from("scene_asset_jobs").delete().eq("owner_id",user.id).eq("idea_id",existing.id);
    if(clearSceneError)return NextResponse.json({error:"Script approved, but old scene asset records could not be reset.",details:clearSceneError.message},{status:500});
-   await logWorkflowEvent({ownerId:user.id,ideaId:existing.id,workflow:"video_production",eventKey:"script_approved_waiting_for_assets",stage:"awaiting_manual_scene_upload",status:"pending",message:"Script approved; waiting for all 10 manually uploaded scene images.",metadata:{sceneCount:10,scriptHash}});
+   await logWorkflowEvent({ownerId:user.id,ideaId:existing.id,workflow:"video_production",eventKey:"script_approved_waiting_for_assets",stage:"awaiting_manual_scene_upload",status:"queued",message:"Script approved; waiting for all 10 manually uploaded scene images.",metadata:{sceneCount:10,scriptHash}});
    return NextResponse.json({idea:locked,productionDispatch:"awaiting_scene_upload",segments:10});
  }
  const {data,error}=await s.from("content_ideas").update({status:body.status}).eq("id",body.id).eq("owner_id",user.id).select("*").maybeSingle();
