@@ -3,6 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import sharp from "sharp";
 import {renderConceptFrames} from "../src/visual-storyboard.js";
+import {validateSceneDuration} from "../src/renderer.js";
 const root=await fs.mkdtemp(path.join(os.tmpdir(),"aiwithbhai-visual-test-"));
 try{
  const cases=[
@@ -16,6 +17,8 @@ try{
   ["Pipeline workflow stages","Ingest, understand, decide and deliver sequence","timeline"]
  ];
  const kinds=new Set();
+for(const duration of [3,4.5,6,6.01])if(validateSceneDuration(duration)!==duration)throw new Error("Valid 10-scene duration was changed.");
+for(const duration of [0,-1,6.02,NaN]){let rejected=false;try{validateSceneDuration(duration);}catch{rejected=true;}if(!rejected)throw new Error("Invalid scene duration was accepted: "+duration);}
  for(let i=0;i<cases.length;i++){
   const [title,narration,expected]=cases[i];
   const result=await renderConceptFrames({job:{title,topic:title},segment:{visualPrompt:narration,narration,onScreenText:title},workDir:root,index:i,duration:2,fps:2});
