@@ -82,16 +82,20 @@ async function generateValidatedScene({prompt,negativePrompt,narration,sequence}
 
 export async function ensureSceneAssets({db,job,segments}){
  if(segments.length!==10)throw new Error("Exactly 10 uploaded scene images are required.");
+ // Claimed render rows expose script_hash; the queued payload carries scriptHash.
+ // Do not compare manual uploads against an undefined job.scriptHash property.
+ const approvedScriptHash=String(job.script_hash??job.payload?.scriptHash??job.scriptHash??"");
+ if(!approvedScriptHash)throw new Error("Could not resolve the approved script hash from the claimed render job.");
  const {data:idea,error:ideaError}=await db.from("content_ideas").select("channel_workspace_id").eq("id",job.idea_id).eq("owner_id",job.owner_id).maybeSingle();
  if(ideaError||!idea?.channel_workspace_id)throw new Error("Could not resolve approved idea workspace.");
  const {data:existing,error:readError}=await db.from("scene_asset_jobs").select("*").eq("owner_id",job.owner_id).eq("idea_id",job.idea_id).order("sequence",{ascending:true});
  if(readError)throw new Error("Could not load scene uploads: "+readError.message);
  const bySequence=new Map((existing??[]).map(row=>[Number(row.sequence),row]));
- const missing=segments.map((segment,index)=>({owner_id:job.owner_id,workspace_id:idea.channel_workspace_id,idea_id:job.idea_id,sequence:index+1,prompt:String(segment.visualPrompt??""),negative_prompt:"",provider:"pending",status:"queued",asset_storage_path:null,asset_url:null,error_message:null,metadata:{narration:String(segment.narration??""),approvedScriptHash:job.scriptHash}})).filter(row=>!bySequence.has(row.sequence));
+ const missing=segments.map((segment,index)=>({owner_id:job.owner_id,workspace_id:idea.channel_workspace_id,idea_id:job.idea_id,sequence:index+1,prompt:String(segment.visualPrompt??""),negative_prompt:"",provider:"pending",status:"queued",asset_storage_path:null,asset_url:null,error_message:null,metadata:{narration:String(segment.narration??""),approvedScriptHash}})).filter(row=>!bySequence.has(row.sequence));
  if(missing.length){const {error}=await db.from("scene_asset_jobs").upsert(missing,{onConflict:"owner_id,idea_id,sequence"});if(error)throw new Error("Could not initialize scene upload slots: "+error.message);}
  const {data:all,error}=await db.from("scene_asset_jobs").select("sequence,status,asset_storage_path,metadata").eq("owner_id",job.owner_id).eq("idea_id",job.idea_id).order("sequence",{ascending:true});
  if(error)throw new Error("Could not verify scene uploads: "+error.message);
- const valid=(all??[]).length===10&&(all??[]).every((row,index)=>Number(row.sequence)===index+1&&row.status==="completed"&&!!row.asset_storage_path&&row.metadata?.approvedScriptHash===job.scriptHash);
+ const valid=(all??[]).length===10&&(all??[]).every((row,index)=>Number(row.sequence)===index+1&&row.status==="completed"&&!!row.asset_storage_path&&row.metadata?.approvedScriptHash===approvedScriptHash);
  if(!valid){const count=(all??[]).filter(row=>row.status==="completed"&&row.asset_storage_path&&row.metadata?.approvedScriptHash===job.scriptHash).length;throw new Error("Render blocked: "+count+"/10 approved scene images uploaded. Upload all 10 before rendering.");}
  return all;
 }
