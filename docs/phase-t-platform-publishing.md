@@ -30,6 +30,9 @@ Apply migration `20261127000800_phase_t_platform_oauth.sql` after the workspace 
 ## Connect accounts
 Sign in, choose a workspace, open Publishing Connections, and connect the YouTube and Instagram accounts for that workspace. Verify account names and token status. OAuth callbacks require the same signed-in browser session.
 
+## AIWithBh@i Instagram approval rollout
+The initial publishing rollout is Instagram-only and requires owner approval for each rendered video. In Approval Center, choose a future Instagram Reel publishing time and select **Approve & schedule Instagram Reel**. The API rejects YouTube targets during this rollout, and the existing production/render routes are unchanged. The scheduled Instagram target is dispatched by the ephemeral GitHub Actions publishing runner near its scheduled time. Keep the Meta professional-account OAuth connection and n8n publishing callback configuration active. YouTube OAuth and publishing remain available for a later rollout but are not exposed as an approval target in this phase.
+
 ## n8n credential broker
 The application exposes `POST /api/internal/publishing/credentials`. Send:
 ```json
