@@ -13,8 +13,8 @@ export async function GET(req:NextRequest){
  const workspaceId=req.cookies.get("yt_oauth_workspace")?.value;if(!workspaceId)return fail("Workspace context expired.");
  const {data:ws}=await db.from("channel_workspaces").select("id").eq("id",workspaceId).eq("owner_id",user.id).eq("is_active",true).maybeSingle();if(!ws)return fail("Workspace not found.");
  try{
-  const clientId=process.env.YOUTUBE_OAUTH_CLIENT_ID,clientSecret=process.env.YOUTUBE_OAUTH_CLIENT_SECRET,redirect=process.env.YOUTUBE_OAUTH_REDIRECT_URI;
-  if(!clientId||!clientSecret||!redirect)throw new Error("YouTube OAuth environment is incomplete.");
+  const clientId=process.env.YOUTUBE_OAUTH_CLIENT_ID,clientSecret=process.env.YOUTUBE_OAUTH_CLIENT_SECRET,redirect="https://yt-aiwithbhai.vercel.app/api/youtube/callback";
+  if(!clientId||!clientSecret)throw new Error("YouTube OAuth environment is incomplete.");
   const token=await jsonFetch("https://oauth2.googleapis.com/token",{method:"POST",headers:{"content-type":"application/x-www-form-urlencoded"},body:new URLSearchParams({code,client_id:clientId,client_secret:clientSecret,redirect_uri:redirect,grant_type:"authorization_code"})}) as Token;
   if(!token.access_token)throw new Error("Google did not return an access token.");
   const channel=await jsonFetch("https://www.googleapis.com/youtube/v3/channels?part=snippet%2Cid&mine=true",{headers:{Authorization:"Bearer "+token.access_token}});
