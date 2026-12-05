@@ -102,7 +102,8 @@ export async function renderConceptFrames({job,segment,workDir,index,duration,ba
  const detail=clean(segment.narration||"").slice(0,110);
  const prompt=clean(segment.narration||"").slice(0,180);
  const count=Math.max(1,Math.ceil(duration*fps));
- const background=backgroundPath?await fs.readFile(backgroundPath):null;
+ const background=backgroundPath?await sharp(await fs.readFile(backgroundPath)).rotate().jpeg({quality:92,mozjpeg:true}).toBuffer():null;
+ if(backgroundPath&&!background?.length)throw new Error("Uploaded scene image could not be decoded.");
  const backgroundData=background?"data:image/jpeg;base64,"+background.toString("base64"):null;
  for(let frame=0;frame<count;frame++){
   const p=frame/Math.max(1,count-1);
