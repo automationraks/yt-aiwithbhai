@@ -30,6 +30,12 @@ for(const duration of [0,-1,6.02,NaN]){let rejected=false;try{validateSceneDurat
   const meta=await sharp(path.join(result.dir,files[0])).metadata();
   if(meta.width!==540||meta.height!==960)throw new Error("Storyboard frame is not 9:16 portrait.");
  }
+ // Verify an uploaded PNG is decoded, embedded as the scene background, and remains visible.
+ const uploaded=path.join(root,"uploaded-scene.png");
+ await sharp({create:{width:1080,height:1920,channels:3,background:{r:255,g:0,b:255}}}).png().toFile(uploaded);
+ const uploadedScene=await renderConceptFrames({job:{title:"Uploaded photo verification"},segment:{visualPrompt:"Uploaded owner photo",narration:"Use the uploaded photograph",onScreenText:"Uploaded photo"},workDir:root,index:9,duration:1,fps:1,backgroundPath:uploaded});
+ const pixel=await sharp(path.join(uploadedScene.dir,"frame-0000.png")).extract({left:260,top:500,width:1,height:1}).removeAlpha().raw().toBuffer();
+ if(pixel[0]<150||pixel[1]>80||pixel[2]<150)throw new Error("Uploaded PNG was not visibly rendered as the scene background.");
  if(kinds.size!==8)throw new Error("Visual scenes are not sufficiently varied.");
- console.log("Visual storyboard smoke test passed: 8 distinct scene types, 32 portrait frames.");
+ console.log("Visual storyboard smoke test passed: 8 distinct scene types, 32 portrait frames, uploaded PNG background rendering.");
 }finally{await fs.rm(root,{recursive:true,force:true});}
