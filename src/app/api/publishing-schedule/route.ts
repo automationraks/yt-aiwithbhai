@@ -3,7 +3,7 @@ import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { logWorkflowEvent } from "@/lib/workflow-events";
 import { getActiveWorkspace } from "@/lib/workspaces/context";
 export const dynamic="force-dynamic";
-const validPlatform=(x:unknown):x is "youtube"|"instagram"=>x==="youtube"||x==="instagram";
+const validPlatform=(x:unknown):x is "instagram"=>x==="instagram";
 export async function GET(){
  const db=await createSupabaseServerClient();if(!db)return NextResponse.json({error:"Supabase is not configured."},{status:503});
  const{data:{user},error}=await db.auth.getUser();if(error||!user)return NextResponse.json({error:"Unauthorized."},{status:401});
@@ -21,7 +21,7 @@ export async function POST(req:Request){
  if(ideaError||!idea)return NextResponse.json({error:"Video idea not found.",details:ideaError?.message},{status:404});
  if(idea.status!=="approved"||idea.video_production_status!=="ready"||!idea.video_storage_path||idea.video_verification?.transcriptMatchesApprovedScript!==true)return NextResponse.json({error:"Only an approved, rendered video with a verified approved-script transcript can be scheduled."},{status:409});
  const requested=body.targets as Array<Record<string,unknown>>;
- if(requested.length<1||requested.length>2||requested.some(x=>!validPlatform(x.platform)||typeof x.scheduledAt!=="string"||!Number.isFinite(Date.parse(x.scheduledAt))))return NextResponse.json({error:"Provide one or two valid YouTube/Instagram schedule times."},{status:400});
+ if(requested.length!==1||requested.some(x=>!validPlatform(x.platform)||typeof x.scheduledAt!=="string"||!Number.isFinite(Date.parse(x.scheduledAt))))return NextResponse.json({error:"This rollout accepts exactly one Instagram Reel schedule per video."},{status:400});
  const{data:controls}=await db.from("operations_controls").select("control_key,enabled").eq("owner_id",user.id).in("control_key",["publishing_all","publishing_youtube","publishing_instagram"]);
  const cm=new Map((controls??[]).map(x=>[x.control_key,x.enabled]));const blocked=requested.map(x=>String(x.platform)).filter(p=>cm.get("publishing_all")===false||cm.get("publishing_"+p)===false);
  if(blocked.length)return NextResponse.json({error:"Publishing is paused for: "+blocked.join(", ")},{status:423});
