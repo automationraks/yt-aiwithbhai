@@ -1,65 +1,37 @@
 import { NextResponse } from "next/server";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
+import { createSupabaseAdminClient } from "@/lib/auth/session";
 import { getActiveWorkspace } from "@/lib/workspaces/context";
-export const runtime = "nodejs";
-export const dynamic = "force-dynamic";
-export async function GET() {
- const db = await createSupabaseServerClient();
- if (!db) return NextResponse.json({ error: "Supabase is not configured." }, { status: 503 });
- const { data: { user } } = await db.auth.getUser();
- if (!user) return NextResponse.json({ error: "Unauthorized." }, { status: 401 });
- const ws = await getActiveWorkspace(db, user.id);
- if (!ws) return NextResponse.json({ jobs: [] });
- const { data, error } = await db.from("scene_asset_jobs").select("*").eq("owner_id", user.id)
-  .eq("workspace_id", ws.id).order("created_at", { ascending: false }).limit(100);
- if (error) return NextResponse.json({ error: "Required database updates are missing. Apply the latest database migrations and try again.", details: error.message }, { status: 503 });
- return NextResponse.json({ jobs: data ?? [] });
+export const runtime="nodejs";export const dynamic="force-dynamic";
+export async function GET(){
+ const db=await createSupabaseServerClient();if(!db)return NextResponse.json({error:"Supabase is not configured."},{status:503});
+ const {data:{user}}=await db.auth.getUser();if(!user)return NextResponse.json({error:"Unauthorized."},{status:401});
+ const ws=await getActiveWorkspace(db,user.id);if(!ws)return NextResponse.json({jobs:[]});
+ const {data,error}=await db.from("scene_asset_jobs").select("*").eq("owner_id",user.id).eq("workspace_id",ws.id).order("created_at",{ascending:false}).limit(200);
+ if(error)return NextResponse.json({error:"Could not load scene uploads.",details:error.message},{status:503});return NextResponse.json({jobs:data??[]});
 }
-export async function POST(request: Request) {
- const db = await createSupabaseServerClient();
- if (!db) return NextResponse.json({ error: "Supabase is not configured." }, { status: 503 });
- const { data: { user } } = await db.auth.getUser();
- if (!user) return NextResponse.json({ error: "Unauthorized." }, { status: 401 });
- let body: { ideaId?: unknown };
- try { body = await request.json(); } catch { return NextResponse.json({ error: "Invalid JSON." }, { status: 400 }); }
- if (typeof body.ideaId !== "string") return NextResponse.json({ error: "ideaId is required." }, { status: 400 });
- const ws = await getActiveWorkspace(db, user.id);
- if (!ws) return NextResponse.json({ error: "Create a workspace first." }, { status: 409 });
- const { data: idea, error } = await db.from("content_ideas")
-  .select("id,title,status,script_package,approved_script_snapshot,approved_script_hash,channel_workspace_id")
-  .eq("id", body.ideaId).eq("owner_id", user.id).maybeSingle();
- if (error || !idea) return NextResponse.json({ error: "Content idea not found." }, { status: 404 });
- if (idea.status !== "approved" || !idea.approved_script_hash || !idea.approved_script_snapshot)
-  return NextResponse.json({ error: "Only owner-approved ideas with an immutable approved script can enter scene asset generation." }, { status: 409 });
- if (idea.channel_workspace_id && idea.channel_workspace_id !== ws.id)
-  return NextResponse.json({ error: "This idea belongs to another workspace. Switch workspaces before continuing." }, { status: 409 });
- const approvedNarration = String(idea.approved_script_snapshot ?? "").trim();
- if (approvedNarration.length < 80) return NextResponse.json({ error: "The approved narration is too short or missing." }, { status: 409 });
- const script = idea.script_package ?? {};
- const duration = Math.max(30, Math.min(60, Math.round(Number(script.estimatedDurationSeconds) || 42)));
- const savedScenes = Array.isArray(script.scenes) ? script.scenes as Array<Record<string, unknown>> : [];
- if (!savedScenes.length) return NextResponse.json({ error: "No approved storyboard exists. Re-approve the script to create a narration-aligned storyboard." }, { status: 409 });
- const words = (value: string) => String(value ?? "").normalize("NFKC").toLocaleLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim().split(/\s+/).filter(Boolean);
- const expected = words(approvedNarration);
- const actual = words(savedScenes.map(scene => String(scene.narration ?? "")).join(" "));
- if (expected.length !== actual.length || expected.some((word, index) => word !== actual[index]))
-  return NextResponse.json({ error: "Saved storyboard narration does not exactly cover the approved script. Re-approve the script before generating images." }, { status: 409 });
- const rows = savedScenes.map((scene, index) => {
-  const sequence = index + 1;
-  const startSeconds = Number(scene.startSeconds), endSeconds = Number(scene.endSeconds);
-  const narration = String(scene.narration ?? "").trim();
-  const visualPrompt = String(scene.visualPrompt ?? "").trim();
-  if (Number(scene.sequence) !== sequence || startSeconds !== index * 3 || endSeconds !== Math.min(duration, (index + 1) * 3) || !narration || !visualPrompt || !String(scene.cameraMotion ?? "").trim()) return null;
-  return {
-   owner_id: user.id, workspace_id: ws.id, idea_id: idea.id, sequence,
-   prompt: visualPrompt.slice(0, 4000), negative_prompt: "generic abstract technology, unrelated objects, random flowchart, text, logos, watermark",
-   provider: "cloudflare-workers-ai", status: "queued", attempts: 0, max_attempts: 3, asset_storage_path: null, asset_url: null, error_message: null, claimed_by: null, lease_expires_at: null,
-   metadata: { narration, startSeconds, endSeconds, cameraMotion: scene.cameraMotion, overlayText: scene.onScreenText ?? null, approvedScriptHash: idea.approved_script_hash }
-  };
- });
- if (rows.some(row => row === null)) return NextResponse.json({ error: "Saved storyboard contains invalid scene timing or missing visual directions. Re-approve the script." }, { status: 409 });
- const validRows = rows.filter((row): row is NonNullable<typeof row> => row !== null);
- const { data, error: saveError } = await db.from("scene_asset_jobs").upsert(validRows, { onConflict: "owner_id,idea_id,sequence" }).select("*");
- if (saveError) return NextResponse.json({ error: "Could not queue scene asset jobs.", details: saveError.message }, { status: 500 });
- return NextResponse.json({ jobs: data ?? [], queued: rows.length, providerStatus: "queued_for_automated_cloudflare_workers_ai_generation", storyboardSource: "approved_script_package" });
+export async function POST(request:Request){
+ const db=await createSupabaseServerClient();if(!db)return NextResponse.json({error:"Supabase is not configured."},{status:503});
+ const {data:{user}}=await db.auth.getUser();if(!user)return NextResponse.json({error:"Unauthorized."},{status:401});
+ let form:FormData;try{form=await request.formData();}catch{return NextResponse.json({error:"Expected multipart form data."},{status:400});}
+ const ideaId=String(form.get("ideaId")??""),sequence=Number(form.get("sequence")),image=form.get("image");
+ if(!/^[0-9a-f-]{36}$/i.test(ideaId)||!Number.isInteger(sequence)||sequence<1||sequence>10||!(image instanceof File))return NextResponse.json({error:"Provide ideaId, scene number 1–10 and image."},{status:400});
+ if(!["image/jpeg","image/png","image/webp"].includes(image.type))return NextResponse.json({error:"Only JPG, PNG or WebP images are supported."},{status:415});
+ if(image.size<1024||image.size>12*1024*1024)return NextResponse.json({error:"Image must be between 1 KB and 12 MB."},{status:413});
+ const {data:idea}=await db.from("content_ideas").select("id,status,approved_script_hash,approved_script_snapshot,script_package,channel_workspace_id").eq("id",ideaId).eq("owner_id",user.id).maybeSingle();
+ if(!idea)return NextResponse.json({error:"Content idea not found."},{status:404});
+ if(idea.status!=="approved"||!idea.approved_script_hash||!idea.approved_script_snapshot)return NextResponse.json({error:"Approve the script before uploading images."},{status:409});
+ const scenes=Array.isArray(idea.script_package?.scenes)?idea.script_package.scenes:[];if(scenes.length!==10||Number(scenes[sequence-1]?.sequence)!==sequence)return NextResponse.json({error:"Approved storyboard must contain exactly 10 ordered scenes."},{status:409});
+ const ws=await getActiveWorkspace(db,user.id);if(!ws||idea.channel_workspace_id&&idea.channel_workspace_id!==ws.id)return NextResponse.json({error:"Switch to the workspace that owns this idea."},{status:409});
+ const ext=image.type==="image/png"?"png":image.type==="image/webp"?"webp":"jpg",storagePath=user.id+"/"+ideaId+"/scenes/scene-"+String(sequence).padStart(2,"0")+"."+ext,bytes=Buffer.from(await image.arrayBuffer());
+ const valid=ext==="jpg"?bytes.subarray(0,3).equals(Buffer.from([255,216,255])):ext==="png"?bytes.subarray(0,8).equals(Buffer.from([137,80,78,71,13,10,26,10])):bytes.subarray(0,4).toString("ascii")==="RIFF"&&bytes.subarray(8,12).toString("ascii")==="WEBP";
+ if(!valid)return NextResponse.json({error:"Image bytes do not match the declared file type."},{status:415});
+ const admin=createSupabaseAdminClient();const {error:uploadError}=await admin.storage.from("generated-videos").upload(storagePath,bytes,{contentType:image.type,upsert:true,cacheControl:"3600"});
+ if(uploadError)return NextResponse.json({error:"Could not store scene image.",details:uploadError.message},{status:500});
+ const scene=scenes[sequence-1];
+ const {data:saved,error:saveError}=await admin.from("scene_asset_jobs").upsert({owner_id:user.id,workspace_id:ws.id,idea_id:ideaId,sequence,prompt:String(scene.visualPrompt??"").slice(0,4000),negative_prompt:"",provider:"external_worker",status:"completed",asset_storage_path:storagePath,asset_url:null,error_message:null,metadata:{narration:String(scene.narration??""),cameraMotion:scene.cameraMotion??null,overlayText:scene.onScreenText??null,approvedScriptHash:idea.approved_script_hash,source:"owner_upload",mimeType:image.type,uploadedAt:new Date().toISOString()}},{onConflict:"owner_id,idea_id,sequence"}).select("id,idea_id,sequence,status,asset_storage_path").single();
+ if(saveError)return NextResponse.json({error:"Image stored but scene record update failed.",details:saveError.message},{status:500});
+ const {count}=await admin.from("scene_asset_jobs").select("id",{count:"exact",head:true}).eq("owner_id",user.id).eq("idea_id",ideaId).eq("status","completed").not("asset_storage_path","is",null);
+ await admin.from("content_ideas").update({video_verification:{stage:"awaiting_manual_scene_upload",scriptHash:idea.approved_script_hash,sceneCount:10,uploadedSceneCount:Math.min(10,count??0)}}).eq("id",ideaId).eq("owner_id",user.id);
+ return NextResponse.json({scene:saved,uploadedSceneCount:Math.min(10,count??0),requiredSceneCount:10});
 }

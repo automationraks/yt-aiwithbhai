@@ -12,8 +12,8 @@ function narrationWords(value:string){
  return String(value??"").normalize("NFKC").toLocaleLowerCase().replace(/[^\p{L}\p{N}]+/gu," ").trim().split(/\s+/).filter(Boolean);
 }
 async function createNarrationStoryboard(args:{title:string;topic:string;narration:string;duration:number;task:string}){
- const count=Math.ceil(args.duration/3);
- const slots=Array.from({length:count},(_,i)=>({sequence:i+1,startSeconds:i*3,endSeconds:Math.min(args.duration,(i+1)*3)}));
+ const count=10;
+ const slots=Array.from({length:count},(_,i)=>({sequence:i+1,startSeconds:Number((i*args.duration/count).toFixed(2)),endSeconds:Number(((i+1)*args.duration/count).toFixed(2))}));
  const tokens=String(args.narration??"").trim().split(/\s+/).filter(Boolean);
  if(!tokens.length)throw new Error("Approved narration is empty.");
  if(tokens.length<count)throw new Error("Approved narration is too short to create "+count+" distinct scenes.");
@@ -154,7 +154,7 @@ export async function POST(){
  const instagramPosts=[...instagramMap.values()];
  const {data:trends}=await s.from("architecture_trends").select("title,industry,pattern,business_problem,architecture_flow,evidence_note").eq("owner_id",user.id).order("updated_at",{ascending:false}).limit(30);const {data:existing}=await s.from("content_ideas").select("title").eq("owner_id",user.id).eq("channel_workspace_id",ws.id).limit(100);
  try{const result=await generateResearchJson(system,JSON.stringify({channel:"AIWithBh@i",targetAudience:"IT professionals and software engineers",architectureTrends:trends??[],shortlistedChannels:channels,shortlistedChannelVideos:videos,instagramShortlistPosts:instagramPosts,avoidRepeating:(existing??[]).map(x=>x.title)}));const raw=result.data as {ideas?:Array<Record<string,unknown>>};const valid=new Set(videos.map(v=>v.videoId));const validInstagram=new Set(instagramPosts.map(post=>post.mediaId));
- const ideas=(Array.isArray(raw.ideas)?raw.ideas:[]).slice(0,10).map(item=>{
+ const ideas=(await Promise.all((Array.isArray(raw.ideas)?raw.ideas:[]).slice(0,10).map(async item=>{
    const sourceIds=Array.isArray(item.sourceVideoIds)?[...new Set(item.sourceVideoIds.filter((id):id is string=>typeof id==="string"&&valid.has(id)))]:[];
    const sourceInstagramIds=Array.isArray(item.sourceInstagramIds)?[...new Set(item.sourceInstagramIds.filter((id):id is string=>typeof id==="string"&&validInstagram.has(id)))]:[];
    const references=[
@@ -168,9 +168,9 @@ export async function POST(){
    const requestedDuration=Number(pkg.estimatedDurationSeconds);
    const duration=Number.isFinite(requestedDuration)?Math.max(30,Math.min(60,Math.round(requestedDuration))):Math.max(30,Math.min(60,fallbackDuration));
    const voiceover=String(pkg.voiceover??pkg.script??"");
-   const scenes: Array<Record<string,unknown>>=[];const scriptPackage={complexity,estimatedDurationSeconds:duration,script:String(pkg.script??""),voiceover,scenes,instagramCaption:String(pkg.instagramCaption??""),hashtags:Array.isArray(pkg.hashtags)?pkg.hashtags.filter((x):x is string=>typeof x==="string").slice(0,15):[],youtubeTitle:String(pkg.youtubeTitle??title),youtubeDescription:String(pkg.youtubeDescription??""),videoStyle:String(pkg.videoStyle??"Vertical 9:16, cinematic photorealistic scene imagery, subtle camera movement, readable subtitles, crisp HD visuals")};
+   const storyboard=voiceover.trim().length>=80?await createNarrationStoryboard({title,topic:String(item.topic??item.industry??"AI system design"),narration:voiceover,duration,task:"initial_idea_storyboard"}):{scenes:[]};const scenes=storyboard.scenes;const scriptPackage={complexity,estimatedDurationSeconds:duration,script:String(pkg.script??""),voiceover,scenes,instagramCaption:String(pkg.instagramCaption??""),hashtags:Array.isArray(pkg.hashtags)?pkg.hashtags.filter((x):x is string=>typeof x==="string").slice(0,15):[],youtubeTitle:String(pkg.youtubeTitle??title),youtubeDescription:String(pkg.youtubeDescription??""),videoStyle:String(pkg.videoStyle??"Vertical 9:16, cinematic photorealistic scene imagery, subtle camera movement, readable subtitles, crisp HD visuals")};
    return {owner_id:user.id,channel_workspace_id:ws.id,title,hook:String(item.hook??"").slice(0,700),outline:Array.isArray(item.outline)?item.outline.slice(0,12):[],format:"short",language:"en-IN",topic:String(item.topic??item.industry??"AI system design").slice(0,180),opportunity_score:Math.max(0,Math.min(100,Number(item.opportunityScore)||0)),source_video_ids:sourceIds,source_references:references,idea_key:key,status:"idea",script_package:scriptPackage,target_duration_seconds:duration,video_production_status:"not_started"};
- }).filter(x=>x.title&&(x.source_video_ids.length>0||x.source_references.some(ref=>ref.platform==="instagram"))&&x.idea_key&&x.script_package.script.trim().length>0);
+ }))).filter(x=>x.title&&(x.source_video_ids.length>0||x.source_references.some(ref=>ref.platform==="instagram"))&&x.idea_key&&x.script_package.script.trim().length>0);
  if(!videos.length&&!instagramPosts.length)return NextResponse.json({error:"Video Explorer has no shortlisted videos yet. Add YouTube or Instagram videos to its shortlist first."},{status:409});if(!ideas.length)return NextResponse.json({error:"AI did not produce ideas with valid shortlisted-video references. Refresh competitor videos and retry."},{status:502});const {data:saved,error}=await s.from("content_ideas").upsert(ideas,{onConflict:"owner_id,idea_key",ignoreDuplicates:true}).select("*");if(error)return NextResponse.json({error:"Could not save opportunities. Apply the research migration first.",details:error.message},{status:500});const {data:all}=await s.from("content_ideas").select("*").eq("owner_id",user.id).eq("channel_workspace_id",ws.id).order("created_at",{ascending:false}).limit(100);const visibleIdeas=(all??[]).filter(idea=>(Array.isArray(idea.source_video_ids)&&idea.source_video_ids.some((id:string)=>valid.has(id)))||(Array.isArray(idea.source_references)&&idea.source_references.some((ref:{platform?:string;mediaId?:string})=>ref.platform==="instagram"&&typeof ref.mediaId==="string"&&validInstagram.has(ref.mediaId)))).slice(0,60);await s.from("ai_usage_logs").insert({owner_id:user.id,task:"content_opportunities_generation",provider:result.provider,model:result.model,input_tokens:result.usage.inputTokens,output_tokens:result.usage.outputTokens,total_tokens:result.usage.totalTokens,estimated_cost_usd:result.usage.estimatedCostUsd,cost_is_estimate:true,fallback_used:result.fallbackUsed,duration_ms:result.usage.durationMs,metadata:{generated:ideas.length,newlySaved:saved?.length??0}});await logWorkflowEvent({ownerId:user.id,workflow:"idea_generation",eventKey:"generation_completed",stage:"generation_completed",status:"completed",message:"Manual content-opportunity research generated video idea packages.",metadata:{generated:ideas.length,newlySaved:saved?.length??0,provider:result.provider,model:result.model,fallbackUsed:result.fallbackUsed,inputTokens:result.usage.inputTokens,outputTokens:result.usage.outputTokens,totalTokens:result.usage.totalTokens,estimatedCostUsd:result.usage.estimatedCostUsd,costIsEstimate:true,youtubeSources:videos.length,instagramSources:instagramPosts.length}});return NextResponse.json({ideas:visibleIdeas.length?visibleIdeas:saved??[],generated:ideas.length,newlySaved:saved?.length??0,provider:result.provider,fallbackUsed:result.fallbackUsed,referenceVideosUsed:videos.length,instagramPostsUsed:instagramPosts.length});
  }catch(e){return NextResponse.json({error:e instanceof Error?e.message:"Opportunity generation failed."},{status:502});}
 }
@@ -250,122 +250,22 @@ Do not generate a storyboard or visual prompts in this step. The approved narrat
  if(readError)return NextResponse.json({error:"Could not load idea.",details:readError.message},{status:500});
  if(!existing)return NextResponse.json({error:"Idea not found."},{status:404});
  if(body.status==="approved"){
-   const currentProductionStatus=String(existing.video_production_status??"not_started");
-   if(["queued","processing"].includes(currentProductionStatus))
-     return NextResponse.json({error:"This idea already has an active video render in the queue. Wait for it to finish before starting another render."},{status:409});
-   const appUrl=process.env.NEXT_PUBLIC_APP_URL?.trim().replace(/\/+$/, "");
-   if(!appUrl)return NextResponse.json({error:"NEXT_PUBLIC_APP_URL is required for the production callback. Configure it in Vercel and redeploy."},{status:503});
-   let parsedAppUrl:URL;
-   try{
-     parsedAppUrl=new URL(appUrl);
-   }catch{
-     return NextResponse.json({error:"NEXT_PUBLIC_APP_URL must be a valid absolute URL."},{status:503});
-   }
-   if(!["https:","http:"].includes(parsedAppUrl.protocol))
-     return NextResponse.json({error:"NEXT_PUBLIC_APP_URL must use HTTP or HTTPS."},{status:503});
-   if(process.env.VERCEL_ENV==="production"&&(parsedAppUrl.protocol!=="https:"||["localhost","127.0.0.1","::1"].includes(parsedAppUrl.hostname)))
-     return NextResponse.json({error:"Production callback URL must be a public HTTPS URL, not localhost."},{status:503});
-   const queueSecret=process.env.RENDER_WORKER_SECRET||process.env.N8N_WEBHOOK_SECRET;
+   const state=String(existing.video_production_status??"not_started");
+   if(["queued","processing"].includes(state))return NextResponse.json({error:"This idea already has an active render."},{status:409});
    const approvedScript=String(existing.script_package?.voiceover||existing.script_package?.script||"").trim();
-   if(!approvedScript)return NextResponse.json({error:"This idea has no approved narration. Regenerate its script package before approval."},{status:422});
-   if(!queueSecret)return NextResponse.json({error:"Video queue authentication is not configured. Add RENDER_WORKER_SECRET in Vercel (N8N_WEBHOOK_SECRET remains supported for backward compatibility)."},{status:503});
-   const {createHash}=await import("node:crypto");
-   const scriptHash=createHash("sha256").update(approvedScript,"utf8").digest("hex");
-   if(currentProductionStatus==="ready"&&existing.approved_script_hash===scriptHash)
-     return NextResponse.json({error:"This exact script has already been approved and rendered. Regenerate the content first if you want a new video."},{status:409});
+   if(!approvedScript)return NextResponse.json({error:"Approved narration is missing."},{status:422});
    const duration=Math.max(30,Math.min(60,Number(existing.target_duration_seconds)||45));
-   let storyboardResult:Awaited<ReturnType<typeof createNarrationStoryboard>>;
-   try{
-     storyboardResult=await createNarrationStoryboard({title:existing.title,topic:existing.topic,narration:approvedScript,duration,task:"approved_script_storyboard"});
-   }catch(error){
-     return NextResponse.json({error:"The approved narration was not queued because a narration-aligned storyboard could not be created.",details:error instanceof Error?error.message:"Unknown storyboard error."},{status:503});
-   }
-   const scenes=storyboardResult.scenes;
-   const segmentCount=scenes.length;
-   const segments=scenes.map(scene=>({
-     sequence:scene.sequence,
-     startSeconds:scene.startSeconds,
-     endSeconds:scene.endSeconds,
-     durationSeconds:scene.endSeconds-scene.startSeconds,
-     narration:scene.narration,
-     visualPrompt:scene.visualPrompt,
-     visualType:scene.visualType,
-     cameraMotion:scene.cameraMotion,
-     onScreenText:scene.onScreenText,
-     outputStoragePath:user.id+"/"+existing.id+"/segments/segment-"+String(scene.sequence).padStart(2,"0")+".mp4"
-   }));
-   const callbackUrl=appUrl+"/api/video-production/complete";
-   if(!appUrl)return NextResponse.json({error:"NEXT_PUBLIC_APP_URL is required for the production callback."},{status:503});
-   const snapshot={
-     status:"approved",
-     approved_at:new Date().toISOString(),
-     approved_script_snapshot:approvedScript,
-     approved_script_hash:scriptHash,
-     script_package:{...(existing.script_package??{}),scenes},
-     video_segments:segments,
-     video_production_status:"queued",
-     video_verification:{stage:"awaiting_render",scriptHash,segmentCount}
-   };
+   const {createHash}=await import("node:crypto");const scriptHash=createHash("sha256").update(approvedScript,"utf8").digest("hex");
+   let storyboard:Awaited<ReturnType<typeof createNarrationStoryboard>>;
+   try{storyboard=await createNarrationStoryboard({title:existing.title,topic:existing.topic,narration:approvedScript,duration,task:"approved_script_storyboard"});}
+   catch(error){return NextResponse.json({error:"Could not create the 10-scene storyboard.",details:error instanceof Error?error.message:"Unknown error."},{status:503});}
+   if(storyboard.scenes.length!==10)return NextResponse.json({error:"Storyboard must contain exactly 10 scenes."},{status:503});
+   const segments=storyboard.scenes.map(scene=>({sequence:scene.sequence,startSeconds:scene.startSeconds,endSeconds:scene.endSeconds,durationSeconds:Number((scene.endSeconds-scene.startSeconds).toFixed(2)),narration:scene.narration,visualPrompt:scene.visualPrompt,visualType:scene.visualType,cameraMotion:scene.cameraMotion,onScreenText:scene.onScreenText,outputStoragePath:user.id+"/"+existing.id+"/segments/segment-"+String(scene.sequence).padStart(2,"0")+".mp4"}));
+   const snapshot={status:"approved",approved_at:new Date().toISOString(),approved_script_snapshot:approvedScript,approved_script_hash:scriptHash,script_package:{...(existing.script_package??{}),scenes:storyboard.scenes},video_segments:segments,video_production_status:"not_started",video_verification:{stage:"awaiting_manual_scene_upload",scriptHash,sceneCount:10,uploadedSceneCount:0}};
    const {data:locked,error:lockError}=await s.from("content_ideas").update(snapshot).eq("id",existing.id).eq("owner_id",user.id).select("*").maybeSingle();
-   if(lockError||!locked)return NextResponse.json({error:"Could not freeze the approved script before production.",details:lockError?.message},{status:500});
-   try{
-     const response=await fetch(appUrl+"/api/internal/video-production/queue",{
-       method:"POST",
-       headers:{"Content-Type":"application/json","Authorization":"Bearer "+queueSecret},
-       body:JSON.stringify({
-         event:"content_approved",
-         ownerId:user.id,
-         callback:{url:callbackUrl,method:"POST",secretHeader:"x-production-callback-secret",secretEnvironmentVariable:process.env.RENDER_WORKER_SECRET?"RENDER_WORKER_SECRET":"N8N_WEBHOOK_SECRET"},
-         storage:{provider:"supabase",bucket:"generated-videos",private:true,finalPath:user.id+"/"+existing.id+"/final.mp4",segmentFolder:user.id+"/"+existing.id+"/segments"},
-         idea:{
-           id:existing.id,
-           title:existing.title,
-           approvedScript,
-           approvedScriptHash:scriptHash,
-           targetDurationSeconds:duration,
-           aspectRatio:"9:16",
-           resolution:"1080x1920",
-           platforms:["youtube_shorts","instagram_reels"],
-           segments,
-           assembly:{
-             order:"sequence_ascending",
-             concatenateAllSegments:true,
-             preserveTimeline:true,
-             addNarrationFromApprovedSegmentText:true,
-             captionsFromApprovedScriptOnly:true,
-             transitions:"short_consistent_crossfade",
-             normalizeAudio:true,
-             finalDurationSeconds:duration
-           },
-           validation:{
-             transcribeFinalRenderedAudio:true,
-             compareTranscriptAgainstApprovedScript:true,
-             comparison:"case_and_punctuation_insensitive_exact_word_sequence",
-             requireAllSegmentsInOrder:true,
-             failClosed:true,
-             doNotMarkReadyOnMismatch:true
-           }
-         }
-       }),
-       signal:AbortSignal.timeout(20000)
-     });
-     if(!response.ok){
-       const detail=(await response.text()).slice(0,500);
-       await logWorkflowEvent({ownerId:user.id,ideaId:existing.id,workflow:"video_production",eventKey:"dispatch_failed",stage:"render_queue",status:"failed",message:"The render queue rejected the approved video.",metadata:{detail}});
-       await s.from("content_ideas").update({video_production_status:"failed",video_verification:{stage:"dispatch_failed",detail}}).eq("id",existing.id).eq("owner_id",user.id);
-       await s.from("app_notifications").insert({owner_id:user.id,notification_type:"video_production_failed",title:"Video production could not start",message:"The approved video could not be added to the render queue. Check the queue configuration and worker.",resource_type:"content_idea",resource_id:existing.id,metadata:{stage:"dispatch_failed"}});
-       return NextResponse.json({error:"The render queue rejected the approved video.",details:detail},{status:502});
-     }
-     const queueResult=await response.json();
-     await logWorkflowEvent({ownerId:user.id,ideaId:existing.id,workflow:"video_production",eventKey:"approval_queued",stage:"approved_and_queued",status:"queued",message:"Owner approved the frozen script; a durable render job was added to the Supabase queue.",metadata:{segments:segments.length,scriptHash,jobId:queueResult.jobId??null}});
-     return NextResponse.json({idea:locked,productionDispatch:"queued",segments:segments.length,jobId:queueResult.jobId??null});
-   }catch(error){
-     const detail=error instanceof Error?error.message:"Production dispatch failed.";
-     await logWorkflowEvent({ownerId:user.id,ideaId:existing.id,workflow:"video_production",eventKey:"dispatch_failed",stage:"render_queue",status:"failed",message:"Could not add video to the render queue.",metadata:{detail}});
-     await s.from("content_ideas").update({video_production_status:"failed",video_verification:{stage:"dispatch_failed",detail}}).eq("id",existing.id).eq("owner_id",user.id);
-     await s.from("app_notifications").insert({owner_id:user.id,notification_type:"video_production_failed",title:"Video production could not start",message:"The approved video could not be queued. Check the cloud render queue and GitHub Actions runner configuration.",resource_type:"content_idea",resource_id:existing.id,metadata:{stage:"dispatch_failed"}});
-     return NextResponse.json({error:"Could not add video to the render queue.",details:detail},{status:502});
-   }
+   if(lockError||!locked)return NextResponse.json({error:"Could not freeze the approved script and storyboard.",details:lockError?.message},{status:500});
+   await logWorkflowEvent({ownerId:user.id,ideaId:existing.id,workflow:"video_production",eventKey:"script_approved_waiting_for_assets",stage:"awaiting_manual_scene_upload",status:"pending",message:"Script approved; waiting for all 10 manually uploaded scene images.",metadata:{sceneCount:10,scriptHash}});
+   return NextResponse.json({idea:locked,productionDispatch:"awaiting_scene_upload",segments:10});
  }
  const {data,error}=await s.from("content_ideas").update({status:body.status}).eq("id",body.id).eq("owner_id",user.id).select("*").maybeSingle();
  if(error)return NextResponse.json({error:"Could not update status.",details:error.message},{status:500});
