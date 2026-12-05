@@ -26,8 +26,8 @@ jobs:
       WORKER_ID: github-${{ github.run_id }}-${{ github.run_attempt }}
       GEMINI_TTS_MODEL: ${{ vars.GEMINI_TTS_MODEL || 'gemini-2.5-flash-preview-tts' }}
       GEMINI_TTS_VOICE: ${{ vars.GEMINI_TTS_VOICE || 'Kore' }}
-      GEMINI_TTS_LANGUAGE: en-IN
-      EDGE_TTS_VOICE: ${{ vars.EDGE_TTS_VOICE || 'en-IN-PrabhatNeural' }}
+      GEMINI_TTS_LANGUAGE: en-US
+      EDGE_TTS_VOICE: ${{ vars.EDGE_TTS_VOICE || 'en-US-GuyNeural' }}
       PIPER_MODEL_PATH: ./models/piper/en_US-lessac-medium.onnx
       WHISPER_MODEL: small.en
       HF_HOME: ${{ github.workspace }}/.cache/huggingface
