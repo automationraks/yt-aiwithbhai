@@ -24,11 +24,18 @@ export async function writeApprovedScriptSubtitles(script,duration,file){
 }
 export async function writeSubtitles(transcription,file){const entries=[];let index=1;for(const row of transcription.segments){const words=lines(row.text,34);const span=(row.end-row.start)/Math.max(1,words.length);words.forEach((text,i)=>entries.push(`${index++}\n${srtTime(row.start+i*span)} --> ${srtTime(Math.min(row.end,row.start+(i+1)*span))}\n${text}\n`));}await fs.writeFile(file,entries.join("\n"),"utf8");}
 
+// Ten storyboard scenes cover a 30-60 second short, so each scene lasts 3-6 seconds.
+// Keep a small rounding tolerance for decimal segment boundaries.
+export function validateSceneDuration(value){
+ const duration=Number(value);
+ if(!Number.isFinite(duration)||duration<=0||duration>6.01)throw new Error(`Invalid scene duration: expected >0 and <=6.01 seconds for a 10-scene video; received ${String(value)}.`);
+ return duration;
+}
+
 export async function renderSegments({job,workDir,ffmpeg,ffprobe}){
  const clips=[];
  for(let i=0;i<job.segments.length;i++){
-  const seg=job.segments[i],duration=Number(seg.durationSeconds);
-  if(!(duration>0&&duration<=3.01))throw new Error("Invalid three-second scene duration.");
+  const seg=job.segments[i],duration=validateSceneDuration(seg.durationSeconds);
   const storyboard=await renderConceptFrames({job,segment:seg,workDir,index:i,duration,backgroundPath:seg.visualAssetPath||null,fps:8});
   const clip=path.join(workDir,`clip-${String(i+1).padStart(2,"0")}.mp4`);
   await run(ffmpeg,["-framerate",String(storyboard.fps),"-i",path.join(storyboard.dir,"frame-%04d.png"),"-vf","scale=1080:1920:flags=lanczos,format=yuv420p","-t",String(duration),"-an","-r","24","-c:v","libx264","-preset","veryfast","-crf","21","-pix_fmt","yuv420p","-movflags","+faststart","-y",clip]);
