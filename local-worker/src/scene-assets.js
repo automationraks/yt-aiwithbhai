@@ -96,6 +96,6 @@ export async function ensureSceneAssets({db,job,segments}){
  const {data:all,error}=await db.from("scene_asset_jobs").select("sequence,status,asset_storage_path,metadata").eq("owner_id",job.owner_id).eq("idea_id",job.idea_id).order("sequence",{ascending:true});
  if(error)throw new Error("Could not verify scene uploads: "+error.message);
  const valid=(all??[]).length===10&&(all??[]).every((row,index)=>Number(row.sequence)===index+1&&row.status==="completed"&&!!row.asset_storage_path&&row.metadata?.approvedScriptHash===approvedScriptHash);
- if(!valid){const count=(all??[]).filter(row=>row.status==="completed"&&row.asset_storage_path&&row.metadata?.approvedScriptHash===job.scriptHash).length;throw new Error("Render blocked: "+count+"/10 approved scene images uploaded. Upload all 10 before rendering.");}
+ if(!valid){const count=(all??[]).filter(row=>row.status==="completed"&&row.asset_storage_path&&row.metadata?.approvedScriptHash===approvedScriptHash).length;throw new Error("Render blocked: "+count+"/10 approved scene images uploaded. Upload all 10 before rendering.");}
  return all;
 }
