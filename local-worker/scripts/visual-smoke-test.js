@@ -35,7 +35,7 @@ for(const duration of [0,-1,6.02,NaN]){let rejected=false;try{validateSceneDurat
  await sharp({create:{width:1080,height:1920,channels:3,background:{r:255,g:0,b:255}}}).png().toFile(uploaded);
  const diagram=await renderConceptFrames({job:{title:"Architecture flow verification"},segment:{visualPrompt:"Client request passes through a load balancer to an API service",narration:"The load balancer selects an API service",onScreenText:"Request routing",diagramNodes:["Client request","Load balancer","API service"]},workDir:root,index:9,duration:1,fps:1,imagePath:uploaded});
  const pixel=await sharp(path.join(diagram.dir,"frame-0000.png")).extract({left:260,top:500,width:1,height:1}).removeAlpha().raw().toBuffer();
- if(pixel[0]<100||pixel[2]<100||pixel[0]===pixel[1])throw new Error("Uploaded scene image was not composited into the rendered frame.");
+ if(pixel[0]<30||pixel[2]<30||pixel[1]>30||Math.abs(pixel[0]-pixel[2])>5)throw new Error("Uploaded scene image was not composited into the rendered frame: "+Array.from(pixel).join(","));
  if(kinds.size!==8)throw new Error("Visual scenes are not sufficiently varied.");
- console.log("Visual storyboard smoke test passed: 8 narration categories, 32 portrait frames, dark diagram canvas and narration-specific nodes.");
+ console.log("Visual storyboard smoke test passed: 8 narration categories, 32 portrait frames, and uploaded image compositing beneath narration-aligned overlays.");
 }finally{await fs.rm(root,{recursive:true,force:true});}
