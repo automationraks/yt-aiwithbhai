@@ -4,11 +4,12 @@ import { createSupabaseAdminClient } from "@/lib/auth/session";
 import { logWorkflowEvent } from "@/lib/workflow-events";
 export const runtime="nodejs";export const dynamic="force-dynamic";
 type SegmentPlan = { sequence: number; outputStoragePath: string; durationSeconds: number };
+type SceneAsset = { sequence:number; storagePath:string; mimeType:string };
 type QueueRequest = { event?: string; ownerId?: string; idea?: { id?: string; approvedScript?: string; approvedScriptHash?: string; segments?: SegmentPlan[]; targetDurationSeconds?: number; title?: string }; callback?: { url?: string }; storage?: { bucket?: string; private?: boolean; finalPath?: string } };
 type ValidQueueRequest = {
  event:"content_approved";
  ownerId:string;
- idea:{id:string;approvedScript:string;approvedScriptHash:string;segments:SegmentPlan[];targetDurationSeconds?:number;title?:string};
+ idea:{id:string;approvedScript:string;approvedScriptHash:string;segments:SegmentPlan[];sceneAssets:SceneAsset[];targetDurationSeconds?:number;title?:string};
  callback:{url:string};
  storage:{bucket:string;private:boolean;finalPath:string};
 };
@@ -20,6 +21,7 @@ const isValidQueueRequest=(value:QueueRequest):value is ValidQueueRequest =>
  typeof value.idea.approvedScript==="string" &&
  typeof value.idea.approvedScriptHash==="string" &&
  Array.isArray(value.idea.segments) &&
+ Array.isArray(value.idea.sceneAssets) &&
  typeof value.callback?.url==="string" &&
  typeof value.storage?.bucket==="string" &&
  typeof value.storage.private==="boolean" &&
@@ -39,9 +41,14 @@ export async function POST(request:Request){
  if(idea.status!=="approved"||idea.approved_script_snapshot!==requestIdea.approvedScript||idea.approved_script_hash!==hash)return NextResponse.json({error:"Database approved-script snapshot mismatch"},{status:409});
  const expected:SegmentPlan[]=Array.isArray(idea.video_segments)?idea.video_segments as SegmentPlan[]:[],received=requestIdea.segments as SegmentPlan[];
  if(!expected.length||expected.length!==received.length||expected.some((s,i)=>s.sequence!==received[i]?.sequence||s.outputStoragePath!==received[i]?.outputStoragePath||!Number.isFinite(Number(received[i]?.durationSeconds))))return NextResponse.json({error:"Segment plan does not match approved record"},{status:409});
+ const {data:storedAssets,error:assetReadError}=await db.from("scene_asset_jobs").select("sequence,status,asset_storage_path,metadata").eq("owner_id",b.ownerId).eq("idea_id",idea.id).order("sequence",{ascending:true});
+ if(assetReadError)return NextResponse.json({error:"Could not verify uploaded source images.",details:assetReadError.message},{status:500});
+ const expectedAssets=(storedAssets??[]).filter(row=>row.status==="completed"&&row.asset_storage_path&&row.metadata?.approvedScriptHash===hash).map(row=>({sequence:Number(row.sequence),storagePath:String(row.asset_storage_path),mimeType:String(row.metadata?.mimeType??"image/jpeg")}));
+ const receivedAssets=requestIdea.sceneAssets;
+ if(expectedAssets.length!==10||receivedAssets.length!==10||expectedAssets.some((asset,index)=>asset.sequence!==receivedAssets[index]?.sequence||asset.storagePath!==receivedAssets[index]?.storagePath||asset.mimeType!==receivedAssets[index]?.mimeType))return NextResponse.json({error:"Uploaded image manifest does not match the approved scene uploads."},{status:409});
  const {data:old}=await db.from("video_render_jobs").select("id,status").eq("idea_id",idea.id).eq("script_hash",hash).maybeSingle();
  if(old){await logWorkflowEvent({ownerId:b.ownerId,ideaId:idea.id,workflow:"video_production",eventKey:"queue_duplicate",stage:"queue_check",status:"skipped",message:"Duplicate render request detected; existing job retained.",metadata:{jobId:old.id}});return NextResponse.json({ok:true,duplicate:true,jobId:old.id,status:old.status});}
- const payload={ownerId:b.ownerId,ideaId:idea.id,approvedScript:requestIdea.approvedScript,scriptHash:hash,targetDurationSeconds:Number(requestIdea.targetDurationSeconds),callbackUrl:callbackUrl,storage,segments:received,title:String(requestIdea.title??"AIWithBh@i technical short").slice(0,180),language:"en"};
+ const payload={ownerId:b.ownerId,ideaId:idea.id,approvedScript:requestIdea.approvedScript,scriptHash:hash,targetDurationSeconds:Number(requestIdea.targetDurationSeconds),callbackUrl:callbackUrl,storage,segments:received,sceneAssets:receivedAssets,title:String(requestIdea.title??"AIWithBh@i technical short").slice(0,180),language:"en"};
  const {data:job,error:insertError}=await db.from("video_render_jobs").insert({owner_id:b.ownerId,idea_id:idea.id,script_hash:hash,status:"queued",payload}).select("id,status").single();
  if(insertError){await logWorkflowEvent({ownerId:b.ownerId,ideaId:idea.id,workflow:"video_production",eventKey:"queue_failed",stage:"queue_job",status:"failed",message:"Could not create the render queue job.",metadata:{error:insertError.message}});return NextResponse.json({error:"Could not queue job: "+insertError.message},{status:500});}
  await db.from("content_ideas").update({video_production_status:"queued",video_verification:{stage:"waiting_for_cloud_runner",jobId:job.id}}).eq("id",idea.id).eq("owner_id",b.ownerId);
