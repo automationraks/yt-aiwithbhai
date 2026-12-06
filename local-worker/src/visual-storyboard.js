@@ -113,11 +113,21 @@ export async function renderConceptFrames({job,segment,workDir,index,duration,fp
   const body=sceneBody(kind,p,headline,detail,segment);
   const scanY=330+(p*900);
   const svg=`<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="1920" viewBox="0 0 1080 1920"><defs><linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#08090b"/><stop offset="1" stop-color="#15171a"/></linearGradient><pattern id="grid" width="48" height="48" patternUnits="userSpaceOnUse"><path d="M48 0H0V48" fill="none" stroke="#aeb4bc" stroke-opacity=".07" stroke-width="1"/></pattern><linearGradient id="shine"><stop stop-color="#e0ad4f" stop-opacity="0"/><stop offset=".5" stop-color="#e0ad4f" stop-opacity=".12"/><stop offset="1" stop-color="#e0ad4f" stop-opacity="0"/></linearGradient></defs>${imagePath?`<rect width="1080" height="1920" fill="#08090b" opacity=".30"/>`:`<rect width="1080" height="1920" fill="url(#bg)"/>`}<rect width="1080" height="1920" fill="url(#grid)"/><text x="72" y="105" fill="#d4a64f" font-size="22" font-weight="700" letter-spacing="2">AIWITHBH@I  /  SYSTEM DESIGN</text><text x="72" y="180" fill="#eceef0" font-size="37" font-weight="700">${esc(clean(job.title).slice(0,48))}</text>${body}<rect x="72" y="1515" width="936" height="5" rx="2" fill="#34383d"/><rect x="72" y="1515" width="${Math.max(10,936*p)}" height="5" rx="2" fill="#d4a64f"/><text x="72" y="1610" fill="#eceef0" font-size="29" font-weight="650">${esc(wrap(headline,32,1)[0]||"")}</text><text x="72" y="1670" fill="#a5a9ae" font-size="21">${esc(wrap(prompt,70,1)[0]||"")}</text><rect x="0" y="${scanY}" width="1080" height="2" fill="url(#shine)" opacity=".7"/><text x="72" y="1830" fill="#a5a9ae" font-size="18">SCENE ${String(index+1).padStart(2,"0")}  ·  ${kind.toUpperCase()}</text></svg>`;
-  const overlay=await sharp(Buffer.from(svg)).resize(540,960).png().toBuffer();
-  const image=imagePath
-   ?sharp(imagePath).resize(540,960,{fit:"cover",position:"attention"}).modulate({brightness:0.78}).composite([{input:overlay}])
-   :sharp(overlay);
-  await image.png().toFile(path.join(dir,`frame-${String(frame).padStart(4,"0")}.png`));
+  const framePath=path.join(dir,`frame-${String(frame).padStart(4,"0")}.png`);
+  if(imagePath){
+   // Animate the uploaded photograph itself with a gentle Ken Burns pan/zoom.
+   // Only a small transparent title strip is added; no second diagram/image is composited.
+   const scale=1.12,wide=Math.round(540*scale),tall=Math.round(960*scale);
+   const maxLeft=wide-540,maxTop=tall-960;
+   const drift=index%2===0?p:1-p;
+   const left=Math.round(maxLeft*(index%3===0?drift:0.15+0.7*drift));
+   const top=Math.round(maxTop*(index%3===1?drift:0.15+0.7*drift));
+   const titleOverlay=Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="540" height="960"><defs><linearGradient id="shade" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#000" stop-opacity=".48"/><stop offset=".22" stop-color="#000" stop-opacity="0"/><stop offset=".72" stop-color="#000" stop-opacity="0"/><stop offset="1" stop-color="#000" stop-opacity=".24"/></linearGradient></defs><rect width="540" height="960" fill="url(#shade)"/><text x="28" y="48" fill="#fff" font-size="13" font-weight="700" letter-spacing="1.4">AIWITHBH@I  /  SYSTEM DESIGN</text></svg>`);
+   await sharp(imagePath).resize(wide,tall,{fit:"cover",position:"attention"}).extract({left,top,width:540,height:960}).composite([{input:titleOverlay}]).png().toFile(framePath);
+  }else{
+   const overlay=await sharp(Buffer.from(svg)).resize(540,960).png().toBuffer();
+   await sharp(overlay).png().toFile(framePath);
+  }
  }
  return {dir,count,fps,kind};
 }
