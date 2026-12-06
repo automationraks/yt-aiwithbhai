@@ -14,9 +14,6 @@ export async function POST(request:Request){
  if(error||!idea)return NextResponse.json({error:"Content idea not found."},{status:404});
  if(idea.status!=="approved"||!idea.approved_script_snapshot||!idea.approved_script_hash)return NextResponse.json({error:"Approve the script before production."},{status:409});
  const segments=Array.isArray(idea.video_segments)?idea.video_segments:[];if(segments.length!==10)return NextResponse.json({error:"Approved storyboard must contain exactly 10 scenes."},{status:409});
- const {data:assets,error:assetError}=await admin.from("scene_asset_jobs").select("sequence,status,asset_storage_path,metadata").eq("owner_id",user.id).eq("idea_id",idea.id).order("sequence",{ascending:true});
- if(assetError)return NextResponse.json({error:"Could not verify uploaded images.",details:assetError.message},{status:500});
- if(!assets||assets.length!==10||assets.some((a,i)=>Number(a.sequence)!==i+1||a.status!=="completed"||!a.asset_storage_path||a.metadata?.approvedScriptHash!==idea.approved_script_hash))return NextResponse.json({error:"Upload all 10 scene images for this approved script before rendering."},{status:409});
  const appUrl=process.env.NEXT_PUBLIC_APP_URL?.trim().replace(/\/+$/,""),secret=process.env.RENDER_WORKER_SECRET||process.env.N8N_WEBHOOK_SECRET;
  if(!appUrl||!secret)return NextResponse.json({error:"Production callback or queue authentication is not configured."},{status:503});
  const hash=createHash("sha256").update(idea.approved_script_snapshot,"utf8").digest("hex");if(!same(hash,idea.approved_script_hash))return NextResponse.json({error:"Approved narration hash mismatch."},{status:409});
@@ -25,6 +22,6 @@ export async function POST(request:Request){
  const response=await fetch(appUrl+"/api/internal/video-production/queue",{method:"POST",headers:{"Content-Type":"application/json","Authorization":"Bearer "+secret},body:JSON.stringify(payload),signal:AbortSignal.timeout(20000)});
  if(!response.ok)return NextResponse.json({error:"Render queue rejected the job.",details:(await response.text()).slice(0,500)},{status:502});
  const result=await response.json();await admin.from("content_ideas").update({video_production_status:"queued",video_verification:{stage:"waiting_for_cloud_runner",jobId:result.jobId,scriptHash:hash,sceneCount:10,uploadedSceneCount:10}}).eq("id",idea.id).eq("owner_id",user.id);
- await logWorkflowEvent({ownerId:user.id,ideaId:idea.id,workflow:"video_production",eventKey:"manual_scene_uploads_complete",stage:"render_queued",status:"queued",message:"All 10 manually uploaded scene images were verified and the video was queued.",metadata:{jobId:result.jobId,sceneCount:10}});
+ await logWorkflowEvent({ownerId:user.id,ideaId:idea.id,workflow:"video_production",eventKey:"diagram_render_queued",stage:"render_queued",status:"queued",message:"Approved narration and storyboard were queued for animated technical-diagram rendering.",metadata:{jobId:result.jobId,sceneCount:10,visualMode:"animated_diagrams"}});
  return NextResponse.json({ok:true,jobId:result.jobId,status:"queued"},{status:202});
 }
