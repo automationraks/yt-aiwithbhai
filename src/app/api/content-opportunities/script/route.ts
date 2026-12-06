@@ -3,6 +3,11 @@ import { createSupabaseServerClient } from "@/lib/supabase/server";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
+function narrationDurationSeconds(value: string) {
+  const words = value.normalize("NFKC").trim().split(/\s+/).filter(Boolean).length;
+  return Math.max(30, Math.min(60, Math.round(words * 60 / 145)));
+}
+
 export async function POST(request: Request) {
   const db = await createSupabaseServerClient();
   if (!db) return NextResponse.json({ error: "Supabase is not configured." }, { status: 503 });
@@ -23,14 +28,14 @@ export async function POST(request: Request) {
     .eq("id", body.ideaId).eq("owner_id", user.id).is("deleted_at", null).maybeSingle();
   if (error || !idea) return NextResponse.json({ error: "Content idea not found.", details: error?.message }, { status: 404 });
 
-  const duration = Math.max(30, Math.min(60, Math.round(Number(body.targetDurationSeconds) || Number(idea.target_duration_seconds) || 45)));
+  const duration = narrationDurationSeconds(voiceover);
   const words = voiceover.split(/\\s+/).filter(Boolean);
   const oldPackage = (idea.script_package ?? {}) as Record<string, unknown>;
   const oldScenes = Array.isArray(oldPackage.scenes) ? oldPackage.scenes as Array<Record<string, unknown>> : [];
-  const count = Math.ceil(duration / 7);
+  const count = 10;
   const scenes = Array.from({ length: count }, (_, index) => {
-    const startSeconds = index * 7;
-    const endSeconds = Math.min(duration, (index + 1) * 7);
+    const startSeconds = Number((index * duration / count).toFixed(2));
+    const endSeconds = Number(((index + 1) * duration / count).toFixed(2));
     const from = Math.floor(index * words.length / count);
     const to = Math.floor((index + 1) * words.length / count);
     const old = oldScenes.find(scene => Number(scene.endSeconds) > startSeconds && Number(scene.startSeconds) < endSeconds) ?? {};
