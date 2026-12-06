@@ -121,6 +121,7 @@ export async function renderUploadedImageFrames({ image, mimeType, analysis, nar
     const last = spoken[spokenEnd];
     return { ...region, start: first ? Math.max(sceneStart, Number(first.start)) : sceneStart + regionIndex / analysis.regions.length * (sceneEnd - sceneStart), end: last ? Math.min(sceneEnd, Number(last.end)) : sceneStart + (regionIndex + 1) / analysis.regions.length * (sceneEnd - sceneStart), pixelBox: { x: offsetX + x * drawWidth, y: offsetY + y * drawHeight, w: Math.max(18, w * drawWidth), h: Math.max(18, h * drawHeight) } };
   });
+  regions.sort((a, b) => a.start - b.start);
   const duration = Math.max(0.1, sceneEnd - sceneStart), count = Math.ceil(duration * fps);
   const dir = `${workDir}/frames-${String(index + 1).padStart(2, "0")}`;
   const fs = await import("node:fs/promises");
@@ -128,8 +129,11 @@ export async function renderUploadedImageFrames({ image, mimeType, analysis, nar
   await fs.mkdir(dir, { recursive: true });
   for (let frame = 0; frame < count; frame++) {
     const localTime = sceneStart + frame / fps;
-    let active = regions.findIndex(region => localTime >= region.start && localTime <= region.end);
-    if (active < 0) active = Math.min(regions.length - 1, Math.floor(frame / Math.max(1, count) * regions.length));
+    let active = 0;
+    for (let regionIndex = 0; regionIndex < regions.length; regionIndex++) {
+      if (localTime >= regions[regionIndex].start) active = regionIndex;
+      else break;
+    }
     const progress = Math.min(1, frame / Math.max(1, count - 1));
     const overlay = svgOverlay({ regions, active, width: WIDTH, height: HEIGHT, label: regions[active]?.label ?? "Explaining this visual", progress, sequence: index + 1 });
     const framePath = path.join(dir, `frame-${String(frame).padStart(4, "0")}.png`);
