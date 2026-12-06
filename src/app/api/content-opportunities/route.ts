@@ -271,7 +271,7 @@ Do not generate a storyboard or visual prompts in this step. The approved narrat
    const snapshot={status:"approved",approved_at:new Date().toISOString(),approved_script_snapshot:approvedScript,approved_script_hash:scriptHash,script_package:{...(existing.script_package??{}),scenes:storyboard.scenes},video_segments:segments,video_production_status:"not_started",video_verification:{stage:"awaiting_source_image_upload",scriptHash,sceneCount:15,visualMode:"uploaded_image_animation"}};
    const {data:locked,error:lockError}=await s.from("content_ideas").update(snapshot).eq("id",existing.id).eq("owner_id",user.id).select("*").maybeSingle();
    if(lockError||!locked)return NextResponse.json({error:"Could not freeze the approved script and storyboard.",details:lockError?.message},{status:500});
-   // Remove legacy/generated scene records so the new manual 10-scene upload set starts clean.
+   // Remove legacy/generated scene records so the new manual 15-scene upload set starts clean.
    const {error:clearSceneError}=await s.from("scene_asset_jobs").delete().eq("owner_id",user.id).eq("idea_id",existing.id);
    if(clearSceneError)return NextResponse.json({error:"Script approved, but old scene asset records could not be reset.",details:clearSceneError.message},{status:500});
    await logWorkflowEvent({ownerId:user.id,ideaId:existing.id,workflow:"video_production",eventKey:"script_approved_for_uploaded_image_animation",stage:"awaiting_source_image_upload",status:"queued",message:"Script approved; upload one source image for each narration scene before narration-synchronized image animation.",metadata:{sceneCount:15,scriptHash}});
