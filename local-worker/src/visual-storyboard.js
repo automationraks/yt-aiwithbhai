@@ -82,16 +82,22 @@ function timeline(p,headline,detail){
  const labels=["INGEST","UNDERSTAND","DECIDE","DELIVER"];
  return `${labels.map((v,i)=>{const x=130+i*275,active=i<=Math.floor(p*4);return `${circle(x,690,68,active?palette.cyan:palette.panel2,1)}${text(String(i+1),x,702,34,active?palette.bg:palette.white,800,"middle")}${text(v,x,820,19,active?palette.green:palette.muted,700,"middle")}${i<3?line(x+75,690,x+200,690,palette.blue,7,.65):""}`;}).join("")}${rounded(115,940,850,210,palette.panel,palette.blue)}${text(headline,540,1020,30,palette.white,700,"middle")}${text(detail,540,1080,21,palette.muted,550,"middle")}`;
 }
-function sceneBody(kind,p,headline,detail){
- if(kind==="ai-coding")return aiCoding(p,headline,detail);
- if(kind==="dashboard")return dashboard(p,headline,detail);
- if(kind==="terminal")return terminal(p,headline,detail);
- if(kind==="datacenter")return datacenter(p,headline,detail);
- if(kind==="human")return human(p,headline,detail);
- if(kind==="product")return product(p,headline,detail);
- if(kind==="comparison")return comparison(p,headline,detail);
- if(kind==="datastream")return datastream(p,headline,detail);
- return timeline(p,headline,detail);
+function architectureDiagram(p,segment,headline,detail){
+ const raw=Array.isArray(segment.diagramNodes)?segment.diagramNodes:[];
+ const nodes=raw.map(value=>clean(value).slice(0,32)).filter(Boolean).slice(0,4);
+ const labels=nodes.length>=2?nodes:["Incoming request","Routing layer","Target service","Response"].slice(0,3);
+ const count=labels.length,top=430,nodeW=850,nodeH=150,gap=95;
+ const active=Math.min(count-1,Math.floor(p*count));
+ const cards=labels.map((label,i)=>{
+  const y=top+i*(nodeH+gap),isActive=i===active,stroke=isActive?palette.amber:"#626970",fill=isActive?"#29251d":"#171a1e";
+  const sub=i===0?"SOURCE":i===count-1?"DESTINATION":"PROCESSING STEP";
+  return rounded(115,y,nodeW,nodeH,fill,stroke)+text(String(i+1).padStart(2,"0"),155,y+57,24,isActive?palette.amber:palette.muted,700)+text(label,220,y+72,35,palette.white,700)+text(sub,220,y+112,16,palette.muted,600)+(i<count-1?line(540,y+nodeH,540,y+nodeH+gap-15,isActive?palette.green:"#777d83",5,.9):"")+(i<count-1?circle(540,y+nodeH+gap-15,8,isActive?palette.green:"#777d83"):"");
+ }).join("");
+ const flowY=top+(count-1)*(nodeH+gap)+nodeH+90;
+ return rounded(75,300,930,110,"#111418","#383e44")+text("SYSTEM FLOW / NARRATION-ALIGNED",110,365,22,palette.muted,700)+cards+text(headline,540,Math.min(1740,flowY+40),31,palette.amber,700,"middle")+text(detail,540,Math.min(1810,flowY+100),19,palette.muted,500,"middle");
+}
+function sceneBody(kind,p,headline,detail,segment){
+ return architectureDiagram(p,segment,headline,detail);
 }
 export async function renderConceptFrames({job,segment,workDir,index,duration,backgroundPath=null,fps=8}){
  const dir=path.join(workDir,`frames-${String(index+1).padStart(2,"0")}`);await fs.mkdir(dir,{recursive:true});
@@ -109,7 +115,7 @@ export async function renderConceptFrames({job,segment,workDir,index,duration,ba
   const p=frame/Math.max(1,count-1);
   const zoom=1.025+0.035*p,driftX=(index%2===0?-1:1)*p*16,driftY=(index%3===0?-1:1)*p*18;
   const backgroundMarkup=backgroundData?`<g transform="translate(${540*(1-zoom)+driftX} ${960*(1-zoom)+driftY}) scale(${zoom})"><image href="${backgroundData}" x="0" y="0" width="1080" height="1920" preserveAspectRatio="xMidYMid slice"/><rect width="1080" height="1920" fill="#07111f" opacity=".18"/></g>`: '<rect width="1080" height="1920" fill="url(#bg)"/>';
-  const body=backgroundData?"":sceneBody(kind,p,headline,detail);
+  const body=sceneBody(kind,p,headline,detail,segment);
   const scanY=330+(p*900);
   const svg=`<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="1920" viewBox="0 0 1080 1920"><defs><linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#08090b"/><stop offset="1" stop-color="#15171a"/></linearGradient><pattern id="grid" width="48" height="48" patternUnits="userSpaceOnUse"><path d="M48 0H0V48" fill="none" stroke="#aeb4bc" stroke-opacity=".07" stroke-width="1"/></pattern><linearGradient id="shine"><stop stop-color="#e0ad4f" stop-opacity="0"/><stop offset=".5" stop-color="#e0ad4f" stop-opacity=".12"/><stop offset="1" stop-color="#e0ad4f" stop-opacity="0"/></linearGradient></defs><rect width="1080" height="1920" fill="url(#bg)"/><rect width="1080" height="1920" fill="url(#grid)"/><text x="72" y="105" fill="#d4a64f" font-size="22" font-weight="700" letter-spacing="2">AIWITHBH@I  /  SYSTEM DESIGN</text><text x="72" y="180" fill="#eceef0" font-size="37" font-weight="700">${esc(clean(job.title).slice(0,48))}</text>${body}<rect x="72" y="1515" width="936" height="5" rx="2" fill="#34383d"/><rect x="72" y="1515" width="${Math.max(10,936*p)}" height="5" rx="2" fill="#d4a64f"/><text x="72" y="1610" fill="#eceef0" font-size="29" font-weight="650">${esc(wrap(headline,32,1)[0]||"")}</text><text x="72" y="1670" fill="#a5a9ae" font-size="21">${esc(wrap(prompt,70,1)[0]||"")}</text><rect x="0" y="${scanY}" width="1080" height="2" fill="url(#shine)" opacity=".7"/><text x="72" y="1830" fill="#a5a9ae" font-size="18">SCENE ${String(index+1).padStart(2,"0")}  ·  ${kind.toUpperCase()}</text></svg>`;
   const image=sharp(Buffer.from(svg)).resize(540,960);
