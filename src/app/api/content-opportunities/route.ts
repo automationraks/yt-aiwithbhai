@@ -110,7 +110,7 @@ async function createNarrationStoryboard(args:{title:string;topic:string;narrati
 
 const system = `You are the senior system-design educator, technical scriptwriter and motion-graphics director for AIWithBh@i. Use the supplied reference style: a precise, dark, animated architecture explainer with progressive diagram reveals and concise spoken teaching. Audience: software engineers, architects and IT professionals. Focus on practical AI system design, LLM architecture, RAG, agents, model serving, production reliability, security, evaluation and enterprise use cases across retail, healthcare, airlines, banking, finance and logistics. Return JSON only: {ideas:[{title,hook,industry,topic,format,language,audience,problem,architectureAngle,outline:[...],differentiation,whyNow,opportunityScore,sourceVideoIds:[...],sourceInstagramIds:[...],scriptPackage:{complexity,estimatedDurationSeconds,script,voiceover,instagramCaption,hashtags,youtubeTitle,youtubeDescription,videoStyle}}]}. Generate 6-10 original ideas, each citing at least one supplied YouTube video or Instagram post when relevant. Use only supplied IDs and never invent reference links or facts. Do not copy competitor titles. Prefer case-study-first scenario explainers with specific business context, real consequences, trade-offs and a clear payoff. Avoid generic news and shallow listicles.
 
-NARRATION: Produce one natural Indian English voiceover of 60-90 seconds at a measured 140-150 spoken words per minute. Match estimatedDurationSeconds to the actual spoken word count (approximately 2.4 words per second); never label a 30-second narration as 45 or 60 seconds. Aim for roughly 145-225 spoken words depending on intended duration. Start with a compelling 1-2 second hook, explain one clear story, and end with a concise takeaway/CTA. The narration must be coherent when read aloud. Keep technical claims accurate and avoid unsupported statistics.
+NARRATION: Produce one natural Indian English voiceover of 60-90 seconds at a measured 140-150 spoken words per minute. Match estimatedDurationSeconds to the actual spoken word count (approximately 2.4 words per second); never label a short narration as 60 seconds. Aim for roughly 145-225 spoken words depending on intended duration. Start with a compelling 1-2 second hook, explain one clear story, and end with a concise takeaway/CTA. The narration must be coherent when read aloud. Keep technical claims accurate and avoid unsupported statistics.
 
 SCRIPT FIRST: Generate the complete, accurate narration and script only. Do not create scenes, image prompts, camera directions or storyboard content at this stage. A separate production step will create a storyboard from the owner-approved frozen narration.\n\nThe script and narration are the only outputs in this step. No storyboard or scene prompts.`;
 
@@ -170,10 +170,10 @@ export async function POST(){
    const title=String(item.title??"").trim().slice(0,220);const key=title.toLowerCase().replace(/[^a-z0-9]+/g,"-").replace(/^-|-$/g,"").slice(0,180);
    const pkg=(item.scriptPackage&&typeof item.scriptPackage==="object"?item.scriptPackage:{}) as Record<string,unknown>;
    const complexity=pkg.complexity==="complex"?"complex":pkg.complexity==="medium"?"medium":"simple";
-   const fallbackDuration=complexity==="complex"?55:complexity==="medium"?45:35;
+   const fallbackDuration=complexity==="complex"?85:complexity==="medium"?75:65;
    const requestedDuration=Number(pkg.estimatedDurationSeconds);
    const voiceover=String(pkg.voiceover??pkg.script??"").trim();
-   const duration=voiceover?narrationDurationSeconds(voiceover):(Number.isFinite(requestedDuration)?Math.max(30,Math.min(60,Math.round(requestedDuration))):Math.max(30,Math.min(60,fallbackDuration)));
+   const duration=voiceover?narrationDurationSeconds(voiceover):(Number.isFinite(requestedDuration)?Math.max(60,Math.min(90,Math.round(requestedDuration))):Math.max(60,Math.min(90,fallbackDuration)));
    const storyboard=voiceover.trim().length>=80?await createNarrationStoryboard({title,topic:String(item.topic??item.industry??"AI system design"),narration:voiceover,duration,task:"initial_idea_storyboard"}):{scenes:[]};const scenes=storyboard.scenes;const scriptPackage={complexity,estimatedDurationSeconds:duration,script:String(pkg.script??""),voiceover,scenes,instagramCaption:String(pkg.instagramCaption??""),hashtags:Array.isArray(pkg.hashtags)?pkg.hashtags.filter((x):x is string=>typeof x==="string").slice(0,15):[],youtubeTitle:String(pkg.youtubeTitle??title),youtubeDescription:String(pkg.youtubeDescription??""),videoStyle:String(pkg.videoStyle??"Vertical 9:16 technical architecture explainer; near-black grid canvas, grey system components, amber active paths, muted green success states, progressive diagram reveals, narration-synchronized captions, restrained motion")};
    return {owner_id:user.id,channel_workspace_id:ws.id,title,hook:String(item.hook??"").slice(0,700),outline:Array.isArray(item.outline)?item.outline.slice(0,12):[],format:"short",language:"en-IN",topic:String(item.topic??item.industry??"AI system design").slice(0,180),opportunity_score:Math.max(0,Math.min(100,Number(item.opportunityScore)||0)),source_video_ids:sourceIds,source_references:references,idea_key:key,status:"idea",script_package:scriptPackage,target_duration_seconds:duration,video_production_status:"not_started"};
  }))).filter(x=>x.title&&(x.source_video_ids.length>0||x.source_references.some(ref=>ref.platform==="instagram"))&&x.idea_key&&x.script_package.script.trim().length>0);
@@ -211,7 +211,7 @@ Do not generate a storyboard or visual prompts in this step. The approved narrat
    }
    const pkg=generated.data as Record<string,unknown>;const rawPkg=(pkg.scriptPackage&&typeof pkg.scriptPackage==="object"?pkg.scriptPackage:{}) as Record<string,unknown>;
    const voiceover=String(rawPkg.voiceover??rawPkg.script??"").trim();
-   if(voiceover.length<80)return NextResponse.json({error:"AI returned an incomplete narration. No changes were saved."},{status:502});
+   if(voiceover.length<80||narrationWords(voiceover).length<140)return NextResponse.json({error:"AI returned a narration shorter than the 60-second minimum (at least 140 spoken words). No changes were saved."},{status:502});
    const duration=narrationDurationSeconds(voiceover);
    const storyboard=await createNarrationStoryboard({title:String(pkg.title??idea.title),topic:String(pkg.topic??idea.topic),narration:voiceover,duration,task:"approved_script_storyboard"});
    const scenes=storyboard.scenes;
@@ -264,7 +264,7 @@ Do not generate a storyboard or visual prompts in this step. The approved narrat
    const {createHash}=await import("node:crypto");const scriptHash=createHash("sha256").update(approvedScript,"utf8").digest("hex");
    let storyboard:Awaited<ReturnType<typeof createNarrationStoryboard>>;
    try{storyboard=await createNarrationStoryboard({title:existing.title,topic:existing.topic,narration:approvedScript,duration,task:"approved_script_storyboard"});}
-   catch(error){return NextResponse.json({error:"Could not create the 10-scene storyboard.",details:error instanceof Error?error.message:"Unknown error."},{status:503});}
+   catch(error){return NextResponse.json({error:"Could not create the 15-scene storyboard.",details:error instanceof Error?error.message:"Unknown error."},{status:503});}
    if(storyboard.scenes.length!==15)return NextResponse.json({error:"Storyboard must contain exactly 15 scenes."},{status:503});
    const segments=storyboard.scenes.map(scene=>({sequence:scene.sequence,startSeconds:scene.startSeconds,endSeconds:scene.endSeconds,durationSeconds:Number((scene.endSeconds-scene.startSeconds).toFixed(2)),narration:scene.narration,visualPrompt:scene.visualPrompt,visualType:scene.visualType,diagramNodes:scene.diagramNodes,cameraMotion:scene.cameraMotion,onScreenText:scene.onScreenText,outputStoragePath:user.id+"/"+existing.id+"/segments/segment-"+String(scene.sequence).padStart(2,"0")+".mp4"}));
    const snapshot={status:"approved",approved_at:new Date().toISOString(),approved_script_snapshot:approvedScript,approved_script_hash:scriptHash,script_package:{...(existing.script_package??{}),scenes:storyboard.scenes},video_segments:segments,video_production_status:"not_started",video_verification:{stage:"awaiting_source_image_upload",scriptHash,sceneCount:15,visualMode:"uploaded_image_animation"}};
@@ -274,7 +274,7 @@ Do not generate a storyboard or visual prompts in this step. The approved narrat
    const {error:clearSceneError}=await s.from("scene_asset_jobs").delete().eq("owner_id",user.id).eq("idea_id",existing.id);
    if(clearSceneError)return NextResponse.json({error:"Script approved, but old scene asset records could not be reset.",details:clearSceneError.message},{status:500});
    await logWorkflowEvent({ownerId:user.id,ideaId:existing.id,workflow:"video_production",eventKey:"script_approved_for_uploaded_image_animation",stage:"awaiting_source_image_upload",status:"queued",message:"Script approved; upload one source image for each narration scene before narration-synchronized image animation.",metadata:{sceneCount:15,scriptHash}});
-   return NextResponse.json({idea:locked,productionDispatch:"awaiting_source_image_upload",segments:10});
+   return NextResponse.json({idea:locked,productionDispatch:"awaiting_source_image_upload",segments:15});
  }
  const {data,error}=await s.from("content_ideas").update({status:body.status}).eq("id",body.id).eq("owner_id",user.id).select("*").maybeSingle();
  if(error)return NextResponse.json({error:"Could not update status.",details:error.message},{status:500});
