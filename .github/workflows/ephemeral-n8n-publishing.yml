@@ -86,6 +86,46 @@ jobs:
             cat "$RUNNER_TEMP/result.json" 2>/dev/null || true
             exit 1
           fi
+
+          echo "n8n webhook accepted the payload. Response:"
+          cat "$RUNNER_TEMP/result.json" 2>/dev/null || true
+
+          jq -n --arg targetId "$TARGET_ID" --arg runId "$RUN_ID" '{targetId:$targetId,runId:$runId}' > "$RUNNER_TEMP/status-request.json"
+          terminal=false
+          for attempt in $(seq 1 150); do
+            status_http="$(curl --silent --show-error --max-time 20 -X POST "$APP_URL/api/internal/ephemeral-n8n/publishing-status" -H "Content-Type: application/json" -H "x-ephemeral-runner-secret: $RUNNER_SECRET" --data-binary @"$RUNNER_TEMP/status-request.json" -o "$RUNNER_TEMP/status.json" -w "%{http_code}" || true)"
+            if [ "$status_http" != "200" ]; then
+              echo "Publishing status check returned HTTP ${status_http:-000}:"
+              cat "$RUNNER_TEMP/status.json" 2>/dev/null || true
+              exit 1
+            fi
+            status="$(jq -r '.status // "unknown"' "$RUNNER_TEMP/status.json")"
+            dispatch_status="$(jq -r '.dispatchStatus // "unknown"' "$RUNNER_TEMP/status.json")"
+            is_terminal="$(jq -r '.terminal // false' "$RUNNER_TEMP/status.json")"
+            echo "Publication check $attempt/150: status=$status dispatch_status=$dispatch_status"
+            if [ "$is_terminal" = "true" ] && [ "$dispatch_status" = "completed" ]; then
+              terminal=true
+              break
+            fi
+            sleep 10
+          done
+
+          if [ "$terminal" != true ]; then
+            echo "Publishing did not reach a terminal platform status within 25 minutes."
+            cat "$RUNNER_TEMP/status.json" 2>/dev/null || true
+            docker logs ephemeral-n8n || true
+            exit 1
+          fi
+
+          final_status="$(jq -r '.status // "unknown"' "$RUNNER_TEMP/status.json")"
+          if [ "$final_status" != "published" ]; then
+            echo "Platform publication failed:"
+            cat "$RUNNER_TEMP/status.json"
+            exit 1
+          fi
+
+          echo "Platform publication confirmed:"
+          cat "$RUNNER_TEMP/status.json"
       - name: Report runner completion
         if: always()
         continue-on-error: true
