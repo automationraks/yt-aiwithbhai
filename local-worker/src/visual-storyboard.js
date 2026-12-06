@@ -99,7 +99,7 @@ function architectureDiagram(p,segment,headline,detail){
 function sceneBody(kind,p,headline,detail,segment){
  return architectureDiagram(p,segment,headline,detail);
 }
-export async function renderConceptFrames({job,segment,workDir,index,duration,backgroundPath=null,fps=8}){
+export async function renderConceptFrames({job,segment,workDir,index,duration,fps=8}){
  const dir=path.join(workDir,`frames-${String(index+1).padStart(2,"0")}`);await fs.mkdir(dir,{recursive:true});
  const previousKind=index>0?(job?.segments?.[index-1]?.__visualKind??null):null;
  const kind=chooseScene(segment,index,previousKind);
@@ -108,13 +108,8 @@ export async function renderConceptFrames({job,segment,workDir,index,duration,ba
  const detail=clean(segment.narration||"").slice(0,110);
  const prompt=clean(segment.narration||"").slice(0,180);
  const count=Math.max(1,Math.ceil(duration*fps));
- const background=backgroundPath?await sharp(await fs.readFile(backgroundPath)).rotate().jpeg({quality:92,mozjpeg:true}).toBuffer():null;
- if(backgroundPath&&!background?.length)throw new Error("Uploaded scene image could not be decoded.");
- const backgroundData=background?"data:image/jpeg;base64,"+background.toString("base64"):null;
  for(let frame=0;frame<count;frame++){
   const p=frame/Math.max(1,count-1);
-  const zoom=1.025+0.035*p,driftX=(index%2===0?-1:1)*p*16,driftY=(index%3===0?-1:1)*p*18;
-  const backgroundMarkup=backgroundData?`<g transform="translate(${540*(1-zoom)+driftX} ${960*(1-zoom)+driftY}) scale(${zoom})"><image href="${backgroundData}" x="0" y="0" width="1080" height="1920" preserveAspectRatio="xMidYMid slice"/><rect width="1080" height="1920" fill="#07111f" opacity=".18"/></g>`: '<rect width="1080" height="1920" fill="url(#bg)"/>';
   const body=sceneBody(kind,p,headline,detail,segment);
   const scanY=330+(p*900);
   const svg=`<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="1920" viewBox="0 0 1080 1920"><defs><linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#08090b"/><stop offset="1" stop-color="#15171a"/></linearGradient><pattern id="grid" width="48" height="48" patternUnits="userSpaceOnUse"><path d="M48 0H0V48" fill="none" stroke="#aeb4bc" stroke-opacity=".07" stroke-width="1"/></pattern><linearGradient id="shine"><stop stop-color="#e0ad4f" stop-opacity="0"/><stop offset=".5" stop-color="#e0ad4f" stop-opacity=".12"/><stop offset="1" stop-color="#e0ad4f" stop-opacity="0"/></linearGradient></defs><rect width="1080" height="1920" fill="url(#bg)"/><rect width="1080" height="1920" fill="url(#grid)"/><text x="72" y="105" fill="#d4a64f" font-size="22" font-weight="700" letter-spacing="2">AIWITHBH@I  /  SYSTEM DESIGN</text><text x="72" y="180" fill="#eceef0" font-size="37" font-weight="700">${esc(clean(job.title).slice(0,48))}</text>${body}<rect x="72" y="1515" width="936" height="5" rx="2" fill="#34383d"/><rect x="72" y="1515" width="${Math.max(10,936*p)}" height="5" rx="2" fill="#d4a64f"/><text x="72" y="1610" fill="#eceef0" font-size="29" font-weight="650">${esc(wrap(headline,32,1)[0]||"")}</text><text x="72" y="1670" fill="#a5a9ae" font-size="21">${esc(wrap(prompt,70,1)[0]||"")}</text><rect x="0" y="${scanY}" width="1080" height="2" fill="url(#shine)" opacity=".7"/><text x="72" y="1830" fill="#a5a9ae" font-size="18">SCENE ${String(index+1).padStart(2,"0")}  ·  ${kind.toUpperCase()}</text></svg>`;
