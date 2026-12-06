@@ -6,6 +6,27 @@ import { logWorkflowEvent } from "@/lib/workflow-events";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
+async function removeTree(
+  admin: ReturnType<typeof createSupabaseAdminClient>,
+  prefix: string
+): Promise<number> {
+  const { data, error } = await admin.storage.from("generated-videos").list(prefix, { limit: 1000 });
+  if (error) throw error;
+  const files: string[] = [];
+  let removed = 0;
+  for (const item of data ?? []) {
+    const path = prefix + "/" + item.name;
+    if (item.id === null) removed += await removeTree(admin, path);
+    else files.push(path);
+  }
+  if (files.length) {
+    const { error: removeError } = await admin.storage.from("generated-videos").remove(files);
+    if (removeError) throw removeError;
+    removed += files.length;
+  }
+  return removed;
+}
+
 export async function POST(_request: Request, context: { params: Promise<{ id: string }> }) {
   const auth = await createSupabaseServerClient();
   if (!auth) return NextResponse.json({ error: "Supabase is not configured." }, { status: 503 });
@@ -26,36 +47,43 @@ export async function POST(_request: Request, context: { params: Promise<{ id: s
     .select("id,status,dispatch_status")
     .eq("owner_id", user.id).eq("idea_id", id);
   if (targetError) return NextResponse.json({ error: "Could not verify publishing state.", details: targetError.message }, { status: 500 });
-  if ((targets ?? []).some((target) => ["scheduled", "published", "publishing"].includes(String(target.status)) || ["dispatching", "running"].includes(String(target.dispatch_status)))) {
-    return NextResponse.json({ error: "This video has an active or completed publishing record. Resolve its publishing schedule before discarding the video." }, { status: 409 });
+  const activeTargets = (targets ?? []).filter((target) =>
+    ["scheduled", "publishing"].includes(String(target.status)) ||
+    ["dispatching", "running"].includes(String(target.dispatch_status))
+  );
+  if (activeTargets.length) {
+    return NextResponse.json({ error: "This topic still has an active publishing job. Cancel or finish it before discarding the generated media." }, { status: 409 });
   }
 
   const expectedPath = user.id + "/" + id + "/final.mp4";
   if (idea.video_storage_path && idea.video_storage_path !== expectedPath) {
     return NextResponse.json({ error: "The stored video path does not match this user's video folder. No files were deleted." }, { status: 409 });
   }
-  if (idea.video_storage_path === expectedPath) {
-    const { data: objects, error: listError } = await admin.storage.from("generated-videos")
-      .list(user.id + "/" + id, { search: "final.mp4", limit: 20 });
-    if (listError) return NextResponse.json({ error: "Could not verify the video file.", details: listError.message }, { status: 500 });
-    if ((objects ?? []).some((object) => object.name === "final.mp4" && object.id !== null)) {
-      const { error: removeError } = await admin.storage.from("generated-videos").remove([expectedPath]);
-      if (removeError) return NextResponse.json({ error: "Could not delete the generated MP4.", details: removeError.message }, { status: 500 });
-    }
+
+  let deletedFiles = 0;
+  try {
+    // Remove the entire topic folder: final render, scene clips and archived revisions.
+    deletedFiles = await removeTree(admin, user.id + "/" + id);
+  } catch (e) {
+    return NextResponse.json({
+      error: "Could not delete every generated video asset for this topic.",
+      details: e instanceof Error ? e.message : "Storage cleanup failed",
+      deletedFiles,
+    }, { status: 500 });
   }
 
   const { error: updateError } = await auth.from("content_ideas").update({
     video_storage_path: null,
     video_production_status: "not_started",
-    video_verification: { stage: "video_discarded", discardedAt: new Date().toISOString(), retainedApprovedScript: true },
+    video_verification: { stage: "video_discarded", discardedAt: new Date().toISOString(), deletedGeneratedFiles: deletedFiles },
   }).eq("id", id).eq("owner_id", user.id);
-  if (updateError) return NextResponse.json({ error: "The MP4 was removed, but the video record could not be updated.", details: updateError.message }, { status: 500 });
+  if (updateError) return NextResponse.json({ error: "Media was deleted, but the video record could not be updated.", details: updateError.message }, { status: 500 });
 
   await logWorkflowEvent({
     ownerId: user.id, ideaId: id, workflow: "video_production",
     eventKey: "generated_video_discarded", stage: "discarded", status: "completed",
-    message: "Owner discarded the generated MP4 while retaining the approved script and uploaded scene images.",
-    metadata: { storagePath: expectedPath },
+    message: "Owner discarded all generated video assets for this topic. Publication records and the approved script were retained.",
+    metadata: { storagePrefix: user.id + "/" + id, deletedFiles },
   });
-  return NextResponse.json({ ok: true, discarded: true, retainedScript: true, retainedSceneAssets: true });
+  return NextResponse.json({ ok: true, discarded: true, deletedFiles, retainedScript: true, retainedPublishingHistory: true });
 }
