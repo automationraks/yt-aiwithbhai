@@ -14,6 +14,6 @@ export async function POST(req:Request){
  if(target.dispatch_status!=="running")return NextResponse.json({error:"Runner is not marked as running."},{status:409});
  const terminal=target.status==="published"||target.status==="failed",ok=body.success===true&&terminal;
  const message=ok?null:String(body.error??(body.success?"n8n finished without a terminal publishing callback.":"Temporary n8n runner failed.")).slice(0,1000);
- const{error:ue}=await db.from("publishing_targets").update({dispatch_status:ok?"completed":"failed",status:ok?target.status:(Number(target.dispatch_attempts??0)>=3?"failed":"scheduled"),error_message:message,dispatch_lock_expires_at:null,updated_at:new Date().toISOString()}).eq("id",body.targetId).eq("runner_run_id",body.runId).eq("dispatch_status","running");
+ const{error:ue}=await db.from("publishing_targets").update({dispatch_status:ok?"completed":"failed",status:ok?target.status:(Number(target.dispatch_attempts??0)>=100?"failed":"scheduled"),error_message:message,dispatch_lock_expires_at:null,updated_at:new Date().toISOString()}).eq("id",body.targetId).eq("runner_run_id",body.runId).eq("dispatch_status","running");
  if(ue)return NextResponse.json({error:ue.message},{status:500});return NextResponse.json({ok:true,status:ok?"completed":"failed"});
 }
