@@ -88,7 +88,7 @@ async function processRenderJob(row){
  await logEvent(row,"segment_render_completed","segment_rendering","completed","All video segments rendered in sequence.",{segmentCount:rendered.clips.length});
  const srt=path.join(work,"captions.srt");const narrationAlignment=await transcribe(adjusted);if(!Array.isArray(narrationAlignment.segments)||!narrationAlignment.segments.length)throw new Error("Whisper could not align captions to the generated narration audio.");await writeSubtitles(narrationAlignment,srt);
  const duration=await muxFinal({silent:rendered.silent,audio:adjusted,subtitles:srt,final,ffmpeg,ffprobe});
- const asr=await transcribe(final),results=[];for(let i=0;i<rendered.clips.length;i++){await upload(rendered.clips[i],segments[i].outputStoragePath);results.push({sequence:segments[i].sequence,storagePath:segments[i].outputStoragePath,status:"completed"});}
+ const asr=narrationAlignment,results=[];for(let i=0;i<rendered.clips.length;i++){await upload(rendered.clips[i],segments[i].outputStoragePath);results.push({sequence:segments[i].sequence,storagePath:segments[i].outputStoragePath,status:"completed"});}
  await upload(final,j.storage.finalPath);
  const checked=await callback(j,{ownerId:j.ownerId,ideaId:j.ideaId,status:"completed",finalStoragePath:j.storage.finalPath,scriptHash:hash,transcript:asr.text,durationSeconds:duration,segmentResults:results});
  await update(row.id,{status:"completed",dispatch_status:"completed",dispatch_lock_expires_at:null,claimed_by:null,lease_expires_at:null,completed_at:new Date().toISOString(),error:null,result:{callbackStatus:checked.status,durationSeconds:duration,transcriptMatchesApprovedScript:checked.transcriptMatchesApprovedScript}});
