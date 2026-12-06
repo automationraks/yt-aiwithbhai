@@ -59,7 +59,8 @@ async function createNarrationStoryboard(args:{title:string;topic:string;narrati
     instructions:[
      "Return exactly one visual direction object per supplied scene, preserving each sequence number.",
      "Do not return, rewrite or modify narration, timestamps or scene count.",
-     "For each scene provide sequence, visualPrompt, visualType, cameraMotion, onScreenText, audioDirection and transition.",
+     "For each scene provide sequence, visualPrompt, visualType, diagramNodes, cameraMotion, onScreenText, audioDirection and transition.",
+     "diagramNodes must contain 2-4 short, accurate component labels (maximum 4 words each) that appear in or are directly implied by the exact narration excerpt. Order them in the actual request/data flow. Do not invent systems, protocols, numbers or components.",
      "The visualPrompt must translate the exact narration excerpt into a legible architecture diagram or technical process illustration, not a generic image. Show the named components and their relationship; never invent architecture components, metrics, protocols or labels.",
      "Use a consistent diagram design system across scenes while changing the architecture state, highlighted node, data path, or zoom to match the narration. Prefer system diagrams, network paths, request flows, component callouts and compact code/protocol panels. No people or real-world photo scenes.",
      "Vertical 9:16 technical motion-graphics style. Labels must be short, readable and technically accurate. No generic abstract backgrounds, photos, baked-in decorative text, logos or watermarks."
@@ -92,6 +93,7 @@ async function createNarrationStoryboard(args:{title:string;topic:string;narrati
    visualType:String(visual.visualType??"cinematic"),
    cameraMotion:String(visual.cameraMotion??(index%2===0?"slow push-in":"gentle lateral tracking shot")),
    onScreenText:String(visual.onScreenText??""),
+   diagramNodes:Array.isArray(visual.diagramNodes)?visual.diagramNodes.filter((value):value is string=>typeof value==="string").slice(0,4).map(value=>value.trim().slice(0,48)).filter(Boolean):[],
    audioDirection:String(visual.audioDirection??""),
    transition:String(visual.transition??"cut")
   };
