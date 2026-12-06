@@ -36,7 +36,7 @@ jobs:
       - name: Remove remote credentials and wait for workflow completion
         run: |
           set -euo pipefail
-          jq '.id="ephemeralpublish" | .nodes |= map(if .type=="n8n-nodes-base.webhook" then .parameters |= (del(.authentication) | .responseMode="lastNode") elif .type=="n8n-nodes-base.httpRequest" then .parameters |= del(.authentication,.genericAuthType) else . end)' n8n/platform-publishing.json > "$RUNNER_TEMP/platform-publishing.json"
+          jq '.id="ephemeralpublish" | .active=true | .nodes |= map(if .type=="n8n-nodes-base.webhook" then .parameters |= (del(.authentication) | .responseMode="lastNode") elif .type=="n8n-nodes-base.httpRequest" then .parameters |= del(.authentication,.genericAuthType) else . end)' n8n/platform-publishing.json > "$RUNNER_TEMP/platform-publishing.json"
       - name: Import and publish isolated workflow
         env:
           N8N_IMAGE: n8nio/n8n:2.50.7
