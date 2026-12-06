@@ -114,8 +114,8 @@ export async function renderUploadedImageFrames({ image, mimeType, analysis, nar
       if (cue.every((token, offset) => spokenTokens[candidate + offset] === token)) { spokenStart = candidate; break; }
     }
     const narrationMatch = cueWindow(region.cue, narrationTokens);
-    if (spokenStart < 0 && narrationMatch) spokenStart = Math.min(Math.max(0, spoken.length - 1), Math.round(narrationMatch.start / Math.max(1, narrationTokens.length) * spoken.length));
-    if (spokenStart < 0) spokenStart = Math.floor(regionIndex * spoken.length / analysis.regions.length);
+    if (!narrationMatch) throw new Error(`Image analysis cue for scene ${index + 1} did not match the approved narration: "${region.cue}". The image was not animated with an approximate timing guess.`);
+    if (spokenStart < 0) spokenStart = Math.min(Math.max(0, spoken.length - 1), Math.round(narrationMatch.start / Math.max(1, narrationTokens.length) * spoken.length));
     const spokenEnd = Math.min(spoken.length - 1, spokenStart + Math.max(0, cue.length - 1));
     const first = spoken[spokenStart];
     const last = spoken[spokenEnd];
