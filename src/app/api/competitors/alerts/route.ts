@@ -8,7 +8,7 @@ type Alert = {
   id: string;
   competitorId: string;
   channel: string;
-  type: "subscriber_growth" | "subscriber_decline" | "view_growth" | "upload_gap" | "top_video";
+  type: "subscriber_growth" | "subscriber_decline" | "view_growth" | "upload_gap" | "top_video" | "publishing_failed" | "publishing_scheduled" | "publishing_overdue" | "published";
   severity: "info" | "warning" | "positive";
   title: string;
   detail: string;
@@ -41,6 +41,22 @@ export async function GET() {
     details: historyResult.error?.message ?? videosResult.error?.message,
   }, { status: 500 });
 
+  const { data: ideas, error: ideasError } = await db.from("content_ideas")
+    .select("id,title").eq("owner_id", user.id).eq("channel_workspace_id", ws.id);
+  if (ideasError) return NextResponse.json({ error: "Could not load publishing alert topics.", details: ideasError.message }, { status: 500 });
+  const ideaIds = (ideas ?? []).map((idea) => idea.id);
+  const publishingResult = ideaIds.length
+    ? await db.from("publishing_targets")
+        .select("id,idea_id,platform,status,scheduled_at,published_at,error_message,updated_at")
+        .eq("owner_id", user.id).in("idea_id", ideaIds)
+        .in("status", ["scheduled", "publishing", "published", "failed"])
+        .order("updated_at", { ascending: false }).limit(100)
+    : { data: [], error: null };
+  if (publishingResult.error) return NextResponse.json({
+    error: "Could not load publishing alerts.", details: publishingResult.error.message,
+  }, { status: 500 });
+  const ideaTitles = new Map((ideas ?? []).map((idea) => [idea.id, idea.title || "Untitled topic"]));
+
   const history = new Map<string, typeof historyResult.data>();
   for (const row of historyResult.data ?? []) history.set(row.competitor_id, [...(history.get(row.competitor_id) ?? []), row]);
   const videos = new Map<string, typeof videosResult.data>();
@@ -48,6 +64,40 @@ export async function GET() {
 
   const now = Date.now();
   const alerts: Alert[] = [];
+  const nowIso = new Date(now).toISOString();
+  for (const target of publishingResult.data ?? []) {
+    const topic = ideaTitles.get(target.idea_id) ?? "Content topic";
+    const platform = target.platform === "youtube" ? "YouTube" : "Instagram";
+    const updatedAt = target.updated_at || target.scheduled_at || nowIso;
+    if (target.status === "failed") {
+      alerts.push({ id: "publish-failed:" + target.id, competitorId: target.idea_id, channel: topic,
+        type: "publishing_failed", severity: "warning", title: platform + " publishing failed",
+        detail: target.error_message || "The publishing attempt failed. Review the publishing target and retry when ready.",
+        detectedAt: updatedAt });
+    } else if (target.status === "published") {
+      const publishedAt = target.published_at || updatedAt;
+      if (now - new Date(publishedAt).getTime() <= 7 * 86400000) {
+        alerts.push({ id: "published:" + target.id, competitorId: target.idea_id, channel: topic,
+          type: "published", severity: "positive", title: "Published to " + platform,
+          detail: "Your video was successfully published.", detectedAt: publishedAt });
+      }
+    } else if (target.status === "publishing") {
+      alerts.push({ id: "publishing:" + target.id, competitorId: target.idea_id, channel: topic,
+        type: "publishing_scheduled", severity: "info", title: platform + " publishing in progress",
+        detail: "The publishing workflow is processing this video.", detectedAt: updatedAt });
+    } else if (target.status === "scheduled") {
+      const scheduledAt = new Date(target.scheduled_at).getTime();
+      if (scheduledAt < now) {
+        alerts.push({ id: "overdue:" + target.id, competitorId: target.idea_id, channel: topic,
+          type: "publishing_overdue", severity: "warning", title: platform + " publication is overdue",
+          detail: "The scheduled publication time has passed, but the video is not marked as published.", detectedAt: target.scheduled_at });
+      } else if (scheduledAt - now <= 48 * 3600000) {
+        alerts.push({ id: "scheduled:" + target.id, competitorId: target.idea_id, channel: topic,
+          type: "publishing_scheduled", severity: "info", title: platform + " publication coming up",
+          detail: "Scheduled for " + new Date(target.scheduled_at).toLocaleString("en-IN", { timeZone: "Asia/Kolkata" }) + " IST.", detectedAt: target.scheduled_at });
+      }
+    }
+  }
   for (const channel of channels ?? []) {
     const name = channel.channel_title || "Tracked channel";
     const snapshots = history.get(channel.id) ?? [];
