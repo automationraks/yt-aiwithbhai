@@ -48,9 +48,30 @@ export async function POST(request:Request){
  if(receivedAssets.some((asset,index)=>Number(asset.sequence)!==index+1)||receivedAssets.some(asset=>!asset.storagePath||!asset.mimeType))return NextResponse.json({error:"The 15 uploaded images must be complete and ordered from scene 1 to 15."},{status:409});
  const targetDuration=Number(requestIdea.targetDurationSeconds);if(!Number.isFinite(targetDuration)||targetDuration<60||targetDuration>90)return NextResponse.json({error:"Approved video duration must be between 60 and 90 seconds."},{status:409});
  if(expectedAssets.length!==15||receivedAssets.length!==15||expectedAssets.some((asset,index)=>asset.sequence!==receivedAssets[index]?.sequence||asset.storagePath!==receivedAssets[index]?.storagePath||asset.mimeType!==receivedAssets[index]?.mimeType))return NextResponse.json({error:"Uploaded image manifest does not match the approved scene uploads."},{status:409});
- const {data:old}=await db.from("video_render_jobs").select("id,status").eq("idea_id",idea.id).eq("script_hash",hash).maybeSingle();
- if(old){await logWorkflowEvent({ownerId:b.ownerId,ideaId:idea.id,workflow:"video_production",eventKey:"queue_duplicate",stage:"queue_check",status:"skipped",message:"Duplicate render request detected; existing job retained.",metadata:{jobId:old.id}});return NextResponse.json({ok:true,duplicate:true,jobId:old.id,status:old.status});}
  const payload={ownerId:b.ownerId,ideaId:idea.id,approvedScript:requestIdea.approvedScript,scriptHash:hash,targetDurationSeconds:targetDuration,callbackUrl:callbackUrl,storage,segments:received,sceneAssets:receivedAssets,title:String(requestIdea.title??"AIWithBh@i technical short").slice(0,180),language:"en"};
+ const {data:old,error:oldReadError}=await db.from("video_render_jobs").select("id,status,payload").eq("idea_id",idea.id).eq("script_hash",hash).maybeSingle();
+ if(oldReadError)return NextResponse.json({error:"Could not inspect the existing render job.",details:oldReadError.message},{status:500});
+ if(old){
+  if(old.status==="processing")return NextResponse.json({error:"A render for this approved script is already processing. Wait for it to finish."},{status:409});
+  const prior=old.payload as {sceneAssets?:SceneAsset[];segments?:SegmentPlan[];targetDurationSeconds?:number}|null;
+  const priorAssets=Array.isArray(prior?.sceneAssets)?prior.sceneAssets:[];
+  const priorSegments=Array.isArray(prior?.segments)?prior.segments:[];
+  const alreadyCurrent=priorAssets.length===15&&priorSegments.length===15&&Number(prior?.targetDurationSeconds)>=60&&Number(prior?.targetDurationSeconds)<=90
+   &&priorAssets.every((asset,index)=>asset.sequence===receivedAssets[index]?.sequence&&asset.storagePath===receivedAssets[index]?.storagePath&&asset.mimeType===receivedAssets[index]?.mimeType)
+   &&priorSegments.every((segment,index)=>segment.sequence===received[index]?.sequence&&segment.outputStoragePath===received[index]?.outputStoragePath&&Math.abs(Number(segment.durationSeconds)-Number(received[index]?.durationSeconds))<0.01);
+  if(alreadyCurrent&&["queued","completed"].includes(String(old.status))){
+   await logWorkflowEvent({ownerId:b.ownerId,ideaId:idea.id,workflow:"video_production",eventKey:"queue_duplicate",stage:"queue_check",status:"skipped",message:"A matching 15-image, 60-second-or-longer render job already exists.",metadata:{jobId:old.id}});
+   return NextResponse.json({ok:true,duplicate:true,jobId:old.id,status:old.status});
+  }
+  const {data:repaired,error:repairError}=await db.from("video_render_jobs").update({
+   status:"queued",payload,dispatch_status:"pending",dispatch_attempts:0,dispatch_lock_expires_at:null,runner_run_id:null,
+   next_attempt_at:null,attempts:0,claimed_by:null,lease_expires_at:null,last_heartbeat_at:null,error:null,completed_at:null,updated_at:new Date().toISOString()
+  }).eq("id",old.id).neq("status","processing").select("id,status").maybeSingle();
+  if(repairError||!repaired)return NextResponse.json({error:"Could not repair the outdated render job.",details:repairError?.message??"The job changed state."},{status:500});
+  await logWorkflowEvent({ownerId:b.ownerId,ideaId:idea.id,workflow:"video_production",eventKey:"legacy_render_job_repaired",stage:"render_job_repaired",status:"queued",message:"Replaced an outdated render payload with the validated 15-image manifest and 60-second-or-longer timeline.",metadata:{jobId:old.id,sceneCount:15,targetDurationSeconds:targetDuration}});
+  await db.from("content_ideas").update({video_production_status:"queued",video_verification:{stage:"waiting_for_cloud_runner",jobId:old.id,sceneCount:15,sourceImageCount:15}}).eq("id",idea.id).eq("owner_id",b.ownerId);
+  return NextResponse.json({ok:true,queued:true,repaired:true,jobId:old.id,status:"queued"},{status:202});
+ }
  const {data:job,error:insertError}=await db.from("video_render_jobs").insert({owner_id:b.ownerId,idea_id:idea.id,script_hash:hash,status:"queued",payload}).select("id,status").single();
  if(insertError){await logWorkflowEvent({ownerId:b.ownerId,ideaId:idea.id,workflow:"video_production",eventKey:"queue_failed",stage:"queue_job",status:"failed",message:"Could not create the render queue job.",metadata:{error:insertError.message}});return NextResponse.json({error:"Could not queue job: "+insertError.message},{status:500});}
  await db.from("content_ideas").update({video_production_status:"queued",video_verification:{stage:"waiting_for_cloud_runner",jobId:job.id}}).eq("id",idea.id).eq("owner_id",b.ownerId);
