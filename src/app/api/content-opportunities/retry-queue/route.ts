@@ -6,6 +6,33 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
 
+type TimelineSegment = Record<string, unknown> & {
+  sequence?: number;
+  startSeconds?: number;
+  endSeconds?: number;
+  durationSeconds?: number;
+};
+
+function durationFromNarration(value: string) {
+  const words = value.normalize("NFKC").toLocaleLowerCase()
+    .replace(/[^\p{L}\p{N}]+/gu, " ").trim().split(/\s+/).filter(Boolean).length;
+  return Math.max(30, Math.min(60, Math.round(words * 60 / 145)));
+}
+
+function retimeSegments(segments: TimelineSegment[], duration: number) {
+  const count = segments.length;
+  return segments.map((segment, index) => {
+    const startSeconds = Number((index * duration / count).toFixed(2));
+    const endSeconds = Number(((index + 1) * duration / count).toFixed(2));
+    return {
+      ...segment,
+      startSeconds,
+      endSeconds,
+      durationSeconds: Number((endSeconds - startSeconds).toFixed(2))
+    };
+  });
+}
+
 export async function POST(request: Request) {
   const user = await getAppUser();
   if (!user) return NextResponse.json({ error: "Unauthorized." }, { status: 401 });
@@ -17,21 +44,18 @@ export async function POST(request: Request) {
 
   const db = createSupabaseAdminClient();
   const { data: idea, error: ideaError } = await db.from("content_ideas")
-    .select("id,status,video_production_status,approved_script_hash")
+    .select("id,status,video_production_status,approved_script_hash,approved_script_snapshot,target_duration_seconds,script_package,video_segments")
     .eq("id", body.id).eq("owner_id", user.id).maybeSingle();
   if (ideaError || !idea) return NextResponse.json({ error: "Content idea not found." }, { status: 404 });
-  if (idea.status !== "approved" || !idea.approved_script_hash) {
+  if (idea.status !== "approved" || !idea.approved_script_hash || !idea.approved_script_snapshot) {
     return NextResponse.json({ error: "Only an approved idea with a frozen script can be retried." }, { status: 409 });
   }
-  // A ready idea may be deliberately re-rendered after a renderer build update.
-  // Only an active production state is blocked here; the render-job state below
-  // independently prevents dispatching a job already claimed by a worker.
   if (idea.video_production_status === "processing") {
     return NextResponse.json({ error: "This video is currently processing. Wait for the active render to finish." }, { status: 409 });
   }
 
   const { data: jobs, error: jobError } = await db.from("video_render_jobs")
-    .select("id,status,attempts,max_attempts,dispatch_status,script_hash")
+    .select("id,status,attempts,max_attempts,dispatch_status,script_hash,payload")
     .eq("owner_id", user.id).eq("idea_id", idea.id)
     .order("created_at", { ascending: false }).limit(1);
   if (jobError) return NextResponse.json({ error: "Could not inspect render queue.", details: jobError.message }, { status: 500 });
@@ -44,10 +68,48 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "A render worker has already claimed this job." }, { status: 409 });
   }
 
+  const payload = job.payload && typeof job.payload === "object"
+    ? job.payload as Record<string, unknown>
+    : null;
+  const payloadSegments = Array.isArray(payload?.segments)
+    ? payload.segments as TimelineSegment[]
+    : [];
+  const ideaSegments = Array.isArray(idea.video_segments)
+    ? idea.video_segments as TimelineSegment[]
+    : [];
+  if (!payload || !payloadSegments.length || payloadSegments.length !== ideaSegments.length) {
+    return NextResponse.json({
+      error: "The saved render payload or approved scene timeline is incomplete. The job was not changed."
+    }, { status: 409 });
+  }
+
+  // Repair the existing job using the frozen narration. The previous retry
+  // path only reset attempts and kept the stale 45-second payload unchanged.
+  const targetDurationSeconds = durationFromNarration(String(idea.approved_script_snapshot));
+  const retimedPayloadSegments = retimeSegments(payloadSegments, targetDurationSeconds);
+  const retimedIdeaSegments = retimeSegments(ideaSegments, targetDurationSeconds);
+  const scriptPackage = idea.script_package && typeof idea.script_package === "object"
+    ? idea.script_package as Record<string, unknown>
+    : {};
+  const packageScenes = Array.isArray(scriptPackage.scenes)
+    ? scriptPackage.scenes as TimelineSegment[]
+    : [];
+  const retimedScenes = packageScenes.length
+    ? retimeSegments(packageScenes, targetDurationSeconds)
+    : packageScenes;
+  const repairedPayload = {
+    ...payload,
+    targetDurationSeconds,
+    segments: retimedPayloadSegments
+  };
+  const repairedScriptPackage = {
+    ...scriptPackage,
+    estimatedDurationSeconds: targetDurationSeconds,
+    ...(packageScenes.length ? { scenes: retimedScenes } : {})
+  };
+
   const now = new Date().toISOString();
 
-  // A manual render retry must also release scene-image jobs that exhausted
-  // their own retry budget. Keep already-completed, narration-validated images.
   const { error: sceneResetError } = await db.from("scene_asset_jobs").update({
     status: "queued",
     attempts: 0,
@@ -64,6 +126,7 @@ export async function POST(request: Request) {
   }
 
   const { data: updatedJob, error: updateError } = await db.from("video_render_jobs").update({
+    payload: repairedPayload,
     status: "queued",
     attempts: 0,
     dispatch_status: "pending",
@@ -81,27 +144,47 @@ export async function POST(request: Request) {
     .neq("status", "processing")
     .select("id,status").maybeSingle();
 
-  if (updateError) return NextResponse.json({ error: "Could not reset render job.", details: updateError.message }, { status: 500 });
+  if (updateError) return NextResponse.json({ error: "Could not repair and reset render job.", details: updateError.message }, { status: 500 });
   if (!updatedJob) return NextResponse.json({ error: "The render job changed state while retry was being requested. Refresh and try again." }, { status: 409 });
 
   const { error: ideaUpdateError } = await db.from("content_ideas").update({
+    target_duration_seconds: targetDurationSeconds,
+    script_package: repairedScriptPackage,
+    video_segments: retimedIdeaSegments,
     video_production_status: "queued",
     video_url: null,
-    video_verification: { stage: "manual_retry_queued", jobId: job.id, previousAttempts: job.attempts, requestedAt: now }
+    video_verification: {
+      stage: "manual_retry_queued",
+      jobId: job.id,
+      previousAttempts: job.attempts,
+      previousTargetDurationSeconds: Number(idea.target_duration_seconds) || null,
+      repairedTargetDurationSeconds: targetDurationSeconds,
+      requestedAt: now
+    }
   }).eq("id", idea.id).eq("owner_id", user.id);
   if (ideaUpdateError) {
-    return NextResponse.json({ error: "Render job was queued, but the content record could not be updated.", details: ideaUpdateError.message, jobId: job.id }, { status: 500 });
+    return NextResponse.json({
+      error: "Render payload was repaired and queued, but the content record could not be updated.",
+      details: ideaUpdateError.message,
+      jobId: job.id,
+      targetDurationSeconds
+    }, { status: 500 });
   }
 
   await logWorkflowEvent({
     ownerId: user.id, ideaId: idea.id, workflow: "video_production",
     eventKey: "manual_render_retry", stage: "retry_queued", status: "queued",
-    message: "Owner retried video production. The existing approved render job was reset and queued for immediate dispatch.",
-    metadata: { jobId: job.id, previousAttempts: job.attempts, previousStatus: job.status }
+    message: "Existing render job repaired from the frozen narration: target duration and scene timeline were recalculated before requeueing.",
+    metadata: {
+      jobId: job.id,
+      previousAttempts: job.attempts,
+      previousStatus: job.status,
+      previousTargetDurationSeconds: Number(idea.target_duration_seconds) || null,
+      repairedTargetDurationSeconds: targetDurationSeconds,
+      sceneCount: retimedPayloadSegments.length
+    }
   });
 
-  // Trigger the same authenticated dispatcher used by the one-minute cron.
-  // The durable queue remains the source of truth if the immediate dispatch call fails.
   let dispatch: "sent" | "queued" = "queued";
   let dispatchDetail: string | undefined;
   const cronSecret = process.env.CRON_SECRET;
@@ -125,8 +208,14 @@ export async function POST(request: Request) {
   }
 
   return NextResponse.json({
-    ok: true, jobId: job.id, status: "queued", dispatch,
-    message: dispatch === "sent" ? "Render job dispatched to the cloud worker." : "Render job saved; the scheduled dispatcher will pick it up.",
+    ok: true,
+    jobId: job.id,
+    status: "queued",
+    dispatch,
+    targetDurationSeconds,
+    message: dispatch === "sent"
+      ? "Existing render job repaired and dispatched to the cloud worker."
+      : "Existing render job repaired and saved; the scheduled dispatcher will pick it up.",
     ...(dispatchDetail ? { dispatchDetail } : {})
   }, { status: 202 });
 }
