@@ -28,18 +28,22 @@ export async function GET() {
     .eq("owner_id", user.id).eq("workspace_id", ws.id).eq("is_active", true).eq("ai_production_status", "qualified");
   if (error) return NextResponse.json({ error: "Could not load tracked channels.", details: error.message }, { status: 500 });
   const ids = (channels ?? []).map((channel) => channel.id);
-  if (!ids.length) return NextResponse.json({ alerts: [], generatedAt: new Date().toISOString() });
-
-  const [historyResult, videosResult] = await Promise.all([
-    db.from("competitor_snapshots").select("competitor_id,subscriber_count,view_count,captured_at")
-      .in("competitor_id", ids).order("captured_at", { ascending: false }),
-    db.from("videos").select("competitor_id,title,view_count,published_at")
-      .in("competitor_id", ids).eq("is_niche_relevant", true).order("published_at", { ascending: false }),
-  ]);
-  if (historyResult.error || videosResult.error) return NextResponse.json({
-    error: "Could not load competitor history.",
-    details: historyResult.error?.message ?? videosResult.error?.message,
-  }, { status: 500 });
+  let historyRows: Array<{competitor_id:string;subscriber_count:number|null;view_count:number|null;captured_at:string}> = [];
+  let videoRows: Array<{competitor_id:string|null;title:string|null;view_count:number|null;published_at:string|null}> = [];
+  if (ids.length) {
+    const [historyResult, videosResult] = await Promise.all([
+      db.from("competitor_snapshots").select("competitor_id,subscriber_count,view_count,captured_at")
+        .in("competitor_id", ids).order("captured_at", { ascending: false }),
+      db.from("videos").select("competitor_id,title,view_count,published_at")
+        .in("competitor_id", ids).eq("is_niche_relevant", true).order("published_at", { ascending: false }),
+    ]);
+    if (historyResult.error || videosResult.error) return NextResponse.json({
+      error: "Could not load competitor history.",
+      details: historyResult.error?.message ?? videosResult.error?.message,
+    }, { status: 500 });
+    historyRows = historyResult.data ?? [];
+    videoRows = videosResult.data ?? [];
+  }
 
   const { data: ideas, error: ideasError } = await db.from("content_ideas")
     .select("id,title").eq("owner_id", user.id).eq("channel_workspace_id", ws.id);
@@ -57,10 +61,10 @@ export async function GET() {
   }, { status: 500 });
   const ideaTitles = new Map((ideas ?? []).map((idea) => [idea.id, idea.title || "Untitled topic"]));
 
-  const history = new Map<string, typeof historyResult.data>();
-  for (const row of historyResult.data ?? []) history.set(row.competitor_id, [...(history.get(row.competitor_id) ?? []), row]);
-  const videos = new Map<string, typeof videosResult.data>();
-  for (const row of videosResult.data ?? []) if (row.competitor_id) videos.set(row.competitor_id, [...(videos.get(row.competitor_id) ?? []), row]);
+  const history = new Map<string, typeof historyRows>();
+  for (const row of historyRows) history.set(row.competitor_id, [...(history.get(row.competitor_id) ?? []), row]);
+  const videos = new Map<string, typeof videoRows>();
+  for (const row of videoRows) if (row.competitor_id) videos.set(row.competitor_id, [...(videos.get(row.competitor_id) ?? []), row]);
 
   const now = Date.now();
   const alerts: Alert[] = [];
