@@ -32,11 +32,12 @@ export function validateSceneDuration(value){
  return duration;
 }
 
-export async function renderSegments({job,workDir,ffmpeg,ffprobe}){
+export async function renderSegments({job,workDir,sceneImagePaths,ffmpeg,ffprobe}){
+ if(!Array.isArray(sceneImagePaths)||sceneImagePaths.length!==job.segments.length||sceneImagePaths.some(x=>typeof x!=="string"||!x))throw new Error("Every approved scene must have its matching uploaded image; refusing to render without all scene images.");
  const clips=[];
  for(let i=0;i<job.segments.length;i++){
   const seg=job.segments[i],duration=validateSceneDuration(seg.durationSeconds);
-  const storyboard=await renderConceptFrames({job,segment:seg,workDir,index:i,duration,fps:8});
+  const storyboard=await renderConceptFrames({job,segment:seg,workDir,index:i,duration,fps:8,imagePath:sceneImagePaths[i]});
   const clip=path.join(workDir,`clip-${String(i+1).padStart(2,"0")}.mp4`);
   await run(ffmpeg,["-framerate",String(storyboard.fps),"-i",path.join(storyboard.dir,"frame-%04d.png"),"-vf","scale=1080:1920:flags=lanczos,format=yuv420p","-t",String(duration),"-an","-r","24","-c:v","libx264","-preset","veryfast","-crf","21","-pix_fmt","yuv420p","-movflags","+faststart","-y",clip]);
   clips.push(clip);
