@@ -99,7 +99,7 @@ function architectureDiagram(p,segment,headline,detail){
 function sceneBody(kind,p,headline,detail,segment){
  return architectureDiagram(p,segment,headline,detail);
 }
-export async function renderConceptFrames({job,segment,workDir,index,duration,fps=8}){
+export async function renderConceptFrames({job,segment,workDir,index,duration,fps=8,imagePath=null}){
  const dir=path.join(workDir,`frames-${String(index+1).padStart(2,"0")}`);await fs.mkdir(dir,{recursive:true});
  const previousKind=index>0?(job?.segments?.[index-1]?.__visualKind??null):null;
  const kind=chooseScene(segment,index,previousKind);
@@ -112,8 +112,11 @@ export async function renderConceptFrames({job,segment,workDir,index,duration,fp
   const p=frame/Math.max(1,count-1);
   const body=sceneBody(kind,p,headline,detail,segment);
   const scanY=330+(p*900);
-  const svg=`<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="1920" viewBox="0 0 1080 1920"><defs><linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#08090b"/><stop offset="1" stop-color="#15171a"/></linearGradient><pattern id="grid" width="48" height="48" patternUnits="userSpaceOnUse"><path d="M48 0H0V48" fill="none" stroke="#aeb4bc" stroke-opacity=".07" stroke-width="1"/></pattern><linearGradient id="shine"><stop stop-color="#e0ad4f" stop-opacity="0"/><stop offset=".5" stop-color="#e0ad4f" stop-opacity=".12"/><stop offset="1" stop-color="#e0ad4f" stop-opacity="0"/></linearGradient></defs><rect width="1080" height="1920" fill="url(#bg)"/><rect width="1080" height="1920" fill="url(#grid)"/><text x="72" y="105" fill="#d4a64f" font-size="22" font-weight="700" letter-spacing="2">AIWITHBH@I  /  SYSTEM DESIGN</text><text x="72" y="180" fill="#eceef0" font-size="37" font-weight="700">${esc(clean(job.title).slice(0,48))}</text>${body}<rect x="72" y="1515" width="936" height="5" rx="2" fill="#34383d"/><rect x="72" y="1515" width="${Math.max(10,936*p)}" height="5" rx="2" fill="#d4a64f"/><text x="72" y="1610" fill="#eceef0" font-size="29" font-weight="650">${esc(wrap(headline,32,1)[0]||"")}</text><text x="72" y="1670" fill="#a5a9ae" font-size="21">${esc(wrap(prompt,70,1)[0]||"")}</text><rect x="0" y="${scanY}" width="1080" height="2" fill="url(#shine)" opacity=".7"/><text x="72" y="1830" fill="#a5a9ae" font-size="18">SCENE ${String(index+1).padStart(2,"0")}  ·  ${kind.toUpperCase()}</text></svg>`;
-  const image=sharp(Buffer.from(svg)).resize(540,960);
+  const svg=`<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="1920" viewBox="0 0 1080 1920"><defs><linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#08090b"/><stop offset="1" stop-color="#15171a"/></linearGradient><pattern id="grid" width="48" height="48" patternUnits="userSpaceOnUse"><path d="M48 0H0V48" fill="none" stroke="#aeb4bc" stroke-opacity=".07" stroke-width="1"/></pattern><linearGradient id="shine"><stop stop-color="#e0ad4f" stop-opacity="0"/><stop offset=".5" stop-color="#e0ad4f" stop-opacity=".12"/><stop offset="1" stop-color="#e0ad4f" stop-opacity="0"/></linearGradient></defs>${imagePath?`<rect width="1080" height="1920" fill="#08090b" opacity=".52"/>`:`<rect width="1080" height="1920" fill="url(#bg)"/>`}<rect width="1080" height="1920" fill="url(#grid)"/><text x="72" y="105" fill="#d4a64f" font-size="22" font-weight="700" letter-spacing="2">AIWITHBH@I  /  SYSTEM DESIGN</text><text x="72" y="180" fill="#eceef0" font-size="37" font-weight="700">${esc(clean(job.title).slice(0,48))}</text>${body}<rect x="72" y="1515" width="936" height="5" rx="2" fill="#34383d"/><rect x="72" y="1515" width="${Math.max(10,936*p)}" height="5" rx="2" fill="#d4a64f"/><text x="72" y="1610" fill="#eceef0" font-size="29" font-weight="650">${esc(wrap(headline,32,1)[0]||"")}</text><text x="72" y="1670" fill="#a5a9ae" font-size="21">${esc(wrap(prompt,70,1)[0]||"")}</text><rect x="0" y="${scanY}" width="1080" height="2" fill="url(#shine)" opacity=".7"/><text x="72" y="1830" fill="#a5a9ae" font-size="18">SCENE ${String(index+1).padStart(2,"0")}  ·  ${kind.toUpperCase()}</text></svg>`;
+  const overlay=await sharp(Buffer.from(svg)).resize(540,960).png().toBuffer();
+  const image=imagePath
+   ?sharp(imagePath).resize(540,960,{fit:"cover",position:"attention"}).modulate({brightness:0.52}).composite([{input:overlay}])
+   :sharp(overlay);
   await image.png().toFile(path.join(dir,`frame-${String(frame).padStart(4,"0")}.png`));
  }
  return {dir,count,fps,kind};
