@@ -135,3 +135,7 @@ export async function renderUploadedImageFrames({ image, mimeType, analysis, nar
   }
   return { dir, count, fps, analysis };
 }
+
+export async function analyzeUploadedImage({ image, mimeType = "image/jpeg", narration, sequence }) {
+  return inspectWithVision(image, mimeType, narration, sequence);
+}
