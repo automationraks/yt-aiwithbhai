@@ -50,7 +50,7 @@ async function processRenderJob(row){
  await logEvent(row,"tts_completed","narration_synthesis","completed",tts.provider==="gemini"?"Approved narration generated using Gemini TTS.":`Approved narration generated using ${tts.provider} fallback.`,{provider:tts.provider,mimeType:tts.mimeType,fallbackReason:tts.fallbackReason||null});
  await fs.writeFile(pcm,tts.audio);await pcmToWav(pcm,wav,tts.mimeType);
  const audioSeconds=await probe(wav),target=Number(j.targetDurationSeconds);
- if(!Number.isFinite(target)||target<30||target>60)throw new Error("Invalid approved target duration; expected 30–60 seconds, received: "+String(j.targetDurationSeconds));
+ if(!Number.isFinite(target)||target<60||target>90)throw new Error("Invalid approved target duration; expected 60–90 seconds, received: "+String(j.targetDurationSeconds));
  if(!Number.isFinite(audioSeconds)||audioSeconds<=0)throw new Error("Generated narration has an invalid audio duration: "+String(audioSeconds));
  const ratio=audioSeconds/target;
  const minAllowedSeconds=target*0.82,maxAllowedSeconds=target*1.2;
@@ -60,8 +60,8 @@ async function processRenderJob(row){
   durationRatio:Number(ratio.toFixed(4)),
   minimumAllowedSeconds:Number(minAllowedSeconds.toFixed(2)),
   maximumAllowedSeconds:Number(maxAllowedSeconds.toFixed(2)),
-  absoluteMinimumSeconds:30,
-  absoluteMaximumSeconds:60
+  absoluteMinimumSeconds:60,
+  absoluteMaximumSeconds:90
  });
  // The source narration may be slightly shorter or longer than target. The ratio
  // guard below limits correction to 0.82–1.20x; FFmpeg then normalizes it.
@@ -81,12 +81,12 @@ async function processRenderJob(row){
   atempo:Number((audioSeconds/target).toFixed(4))
  });
  const segments=j.segments.map(s=>({...s,durationSeconds:Number(s.durationSeconds)})),planTotal=segments.reduce((n,s)=>n+s.durationSeconds,0);
- if(target<30||target>60||Math.abs(planTotal-target)>1.5)throw new Error("Segment timeline must total 30–60 seconds and match the target duration.");
+ if(target<60||target>90||Math.abs(planTotal-target)>1.5)throw new Error("Segment timeline must total 30–60 seconds and match the target duration.");
  const srt=path.join(work,"captions.srt");
  const narrationAlignment=await transcribe(adjusted);
  if(!Array.isArray(narrationAlignment.segments)||!narrationAlignment.segments.length||!Array.isArray(narrationAlignment.words)||!narrationAlignment.words.length)throw new Error("Whisper could not produce word-level timestamps for the generated narration.");
  await writeSubtitles(narrationAlignment,srt);
- if(!Array.isArray(j.sceneAssets)||j.sceneAssets.length!==10)throw new Error("This video requires 10 uploaded source images, one for each approved narration scene. No generated-image fallback is allowed.");
+ if(!Array.isArray(j.sceneAssets)||j.sceneAssets.length!==15)throw new Error("This video requires 15 uploaded source images, one for each approved narration scene. No generated-image fallback is allowed.");
  const sceneAssets=[];
  for(const asset of j.sceneAssets){
   if(!asset.storagePath||!Number.isInteger(Number(asset.sequence)))throw new Error("Uploaded source-image manifest is invalid.");
