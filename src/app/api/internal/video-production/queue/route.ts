@@ -5,7 +5,7 @@ import { logWorkflowEvent } from "@/lib/workflow-events";
 export const runtime="nodejs";export const dynamic="force-dynamic";
 type SegmentPlan = { sequence: number; outputStoragePath: string; durationSeconds: number };
 type SceneAsset = { sequence:number; storagePath:string; mimeType:string };
-type QueueRequest = { event?: string; ownerId?: string; idea?: { id?: string; approvedScript?: string; approvedScriptHash?: string; segments?: SegmentPlan[]; targetDurationSeconds?: number; title?: string }; callback?: { url?: string }; storage?: { bucket?: string; private?: boolean; finalPath?: string } };
+type QueueRequest = { event?: string; ownerId?: string; idea?: { id?: string; approvedScript?: string; approvedScriptHash?: string; segments?: SegmentPlan[]; sceneAssets?: SceneAsset[]; targetDurationSeconds?: number; title?: string }; callback?: { url?: string }; storage?: { bucket?: string; private?: boolean; finalPath?: string } };
 type ValidQueueRequest = {
  event:"content_approved";
  ownerId:string;
