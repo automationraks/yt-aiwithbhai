@@ -267,14 +267,14 @@ Do not generate a storyboard or visual prompts in this step. The approved narrat
    catch(error){return NextResponse.json({error:"Could not create the 10-scene storyboard.",details:error instanceof Error?error.message:"Unknown error."},{status:503});}
    if(storyboard.scenes.length!==10)return NextResponse.json({error:"Storyboard must contain exactly 10 scenes."},{status:503});
    const segments=storyboard.scenes.map(scene=>({sequence:scene.sequence,startSeconds:scene.startSeconds,endSeconds:scene.endSeconds,durationSeconds:Number((scene.endSeconds-scene.startSeconds).toFixed(2)),narration:scene.narration,visualPrompt:scene.visualPrompt,visualType:scene.visualType,cameraMotion:scene.cameraMotion,onScreenText:scene.onScreenText,outputStoragePath:user.id+"/"+existing.id+"/segments/segment-"+String(scene.sequence).padStart(2,"0")+".mp4"}));
-   const snapshot={status:"approved",approved_at:new Date().toISOString(),approved_script_snapshot:approvedScript,approved_script_hash:scriptHash,script_package:{...(existing.script_package??{}),scenes:storyboard.scenes},video_segments:segments,video_production_status:"not_started",video_verification:{stage:"awaiting_manual_scene_upload",scriptHash,sceneCount:10,uploadedSceneCount:0}};
+   const snapshot={status:"approved",approved_at:new Date().toISOString(),approved_script_snapshot:approvedScript,approved_script_hash:scriptHash,script_package:{...(existing.script_package??{}),scenes:storyboard.scenes},video_segments:segments,video_production_status:"not_started",video_verification:{stage:"awaiting_diagram_render_start",scriptHash,sceneCount:10,visualMode:"animated_diagrams"}};
    const {data:locked,error:lockError}=await s.from("content_ideas").update(snapshot).eq("id",existing.id).eq("owner_id",user.id).select("*").maybeSingle();
    if(lockError||!locked)return NextResponse.json({error:"Could not freeze the approved script and storyboard.",details:lockError?.message},{status:500});
    // Remove legacy/generated scene records so the new manual 10-scene upload set starts clean.
    const {error:clearSceneError}=await s.from("scene_asset_jobs").delete().eq("owner_id",user.id).eq("idea_id",existing.id);
    if(clearSceneError)return NextResponse.json({error:"Script approved, but old scene asset records could not be reset.",details:clearSceneError.message},{status:500});
-   await logWorkflowEvent({ownerId:user.id,ideaId:existing.id,workflow:"video_production",eventKey:"script_approved_waiting_for_assets",stage:"awaiting_manual_scene_upload",status:"queued",message:"Script approved; waiting for all 10 manually uploaded scene images.",metadata:{sceneCount:10,scriptHash}});
-   return NextResponse.json({idea:locked,productionDispatch:"awaiting_scene_upload",segments:10});
+   await logWorkflowEvent({ownerId:user.id,ideaId:existing.id,workflow:"video_production",eventKey:"script_approved_for_diagram_render",stage:"awaiting_diagram_render_start",status:"queued",message:"Script approved; ready to render as narration-synchronized animated technical diagrams.",metadata:{sceneCount:10,scriptHash}});
+   return NextResponse.json({idea:locked,productionDispatch:"awaiting_diagram_render_start",segments:10});
  }
  const {data,error}=await s.from("content_ideas").update({status:body.status}).eq("id",body.id).eq("owner_id",user.id).select("*").maybeSingle();
  if(error)return NextResponse.json({error:"Could not update status.",details:error.message},{status:500});
