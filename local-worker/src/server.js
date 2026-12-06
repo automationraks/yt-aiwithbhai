@@ -6,7 +6,6 @@ import {spawn} from "node:child_process";
 import {createClient} from "@supabase/supabase-js";
 import {synthesizeApprovedScript} from "./tts.js";
 import {renderSegments,muxFinal,writeSubtitles} from "./renderer.js";
-import {ensureSceneAssets} from "./scene-assets.js";
 for(const key of ["SUPABASE_URL","SUPABASE_SERVICE_ROLE_KEY","GEMINI_API_KEY"])if(!process.env[key])throw new Error("Missing environment variable "+key);
 if(!process.env.RENDER_WORKER_SECRET&&!process.env.N8N_WEBHOOK_SECRET)throw new Error("Missing RENDER_WORKER_SECRET (or legacy N8N_WEBHOOK_SECRET).");
 const callbackSecret=process.env.RENDER_WORKER_SECRET||process.env.N8N_WEBHOOK_SECRET;
@@ -84,24 +83,7 @@ async function processRenderJob(row){
  const segments=j.segments.map(s=>({...s,durationSeconds:Number(s.durationSeconds)})),planTotal=segments.reduce((n,s)=>n+s.durationSeconds,0);
  if(target<30||target>60||Math.abs(planTotal-target)>1.5)throw new Error("Segment timeline must total 30–60 seconds and match the target duration.");
  await logEvent(row,"segment_render_started","segment_rendering","started","Rendering the approved storyboard into ordered video segments.",{segmentCount:segments.length});
- // Prepare optional photorealistic scene assets. Relevance failures are
- // converted into an explicit motion-graphics mode by ensureSceneAssets().
- await ensureSceneAssets({db,job:row,segments,workerId,logEvent});
- const {data:sceneAssets,error:sceneAssetError}=await db.from("scene_asset_jobs").select("sequence,asset_storage_path,status,metadata")
-  .eq("owner_id",row.owner_id).eq("idea_id",row.idea_id).eq("status","completed").order("sequence",{ascending:true});
- if(sceneAssetError)throw new Error("Could not load uploaded scene images: "+sceneAssetError.message);
- const approvedAssets=(sceneAssets??[]).filter(asset=>asset.asset_storage_path&&asset.metadata?.approvedScriptHash===hash);
- if(approvedAssets.length!==10||approvedAssets.some((asset,index)=>Number(asset.sequence)!==index+1))
-  throw new Error("Render blocked: expected exactly 10 uploaded images matching the approved script hash; found "+approvedAssets.length+". Re-upload missing scene images before retrying.");
- for(const asset of approvedAssets){
-  const {data:blob,error:downloadError}=await db.storage.from("generated-videos").download(asset.asset_storage_path);
-  if(downloadError)throw new Error("Could not download uploaded scene image "+asset.sequence+": "+downloadError.message);
-  const local=path.join(work,"scene-"+String(asset.sequence).padStart(2,"0")+".img");
-  await fs.writeFile(local,Buffer.from(await blob.arrayBuffer()));
-  const segment=segments.find(x=>x.sequence===asset.sequence);
-  if(!segment)throw new Error("Uploaded scene image "+asset.sequence+" has no matching storyboard segment.");
-  segment.visualAssetPath=local;
- }
+ // Render the approved narration as native animated architecture diagrams; no external scene-image assets are required.
  const rendered=await renderSegments({job:{...j,segments},workDir:work,stockDir:stock,ffmpeg,ffprobe});
  await logEvent(row,"segment_render_completed","segment_rendering","completed","All video segments rendered in sequence.",{segmentCount:rendered.clips.length});
  const srt=path.join(work,"captions.srt");const narrationAlignment=await transcribe(adjusted);if(!Array.isArray(narrationAlignment.segments)||!narrationAlignment.segments.length)throw new Error("Whisper could not align captions to the generated narration audio.");await writeSubtitles(narrationAlignment,srt);
