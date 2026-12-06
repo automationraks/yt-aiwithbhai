@@ -24,16 +24,16 @@ export async function writeApprovedScriptSubtitles(script,duration,file){
 }
 export async function writeSubtitles(transcription,file){const entries=[];let index=1;for(const row of transcription.segments){const words=lines(row.text,34);const span=(row.end-row.start)/Math.max(1,words.length);words.forEach((text,i)=>entries.push(`${index++}\n${srtTime(row.start+i*span)} --> ${srtTime(Math.min(row.end,row.start+(i+1)*span))}\n${text}\n`));}await fs.writeFile(file,entries.join("\n"),"utf8");}
 
-// Ten storyboard scenes cover a 30-60 second short, so each scene lasts 3-6 seconds.
+// Fifteen storyboard scenes cover a 60-90 second explainer, so each scene lasts 4-6 seconds.
 // Keep a small rounding tolerance for decimal segment boundaries.
 export function validateSceneDuration(value){
  const duration=Number(value);
- if(!Number.isFinite(duration)||duration<=0||duration>6.01)throw new Error(`Invalid scene duration: expected >0 and <=6.01 seconds for a 10-scene video; received ${String(value)}.`);
+ if(!Number.isFinite(duration)||duration<=0||duration>6.01)throw new Error(`Invalid scene duration: expected >0 and <=6.01 seconds for a 15-scene video; received ${String(value)}.`);
  return duration;
 }
 
 export async function renderSegments({job,workDir,ffmpeg,ffprobe,sceneAssets,narrationAlignment}){
- if(!Array.isArray(sceneAssets)||sceneAssets.length!==job.segments.length||sceneAssets.length!==10)throw new Error("Rendering requires one uploaded source image for each of the 10 narration scenes.");
+ if(!Array.isArray(sceneAssets)||sceneAssets.length!==job.segments.length||sceneAssets.length!==15)throw new Error("Rendering requires one uploaded source image for each of the 15 narration scenes.");
  const words=Array.isArray(narrationAlignment?.words)?narrationAlignment.words:[];
  if(!words.length)throw new Error("Word-level narration timestamps are required for image animation.");
  const clips=[],imageAnalyses=[];
@@ -55,10 +55,10 @@ export async function renderSegments({job,workDir,ffmpeg,ffprobe,sceneAssets,nar
  return {clips,silent,duration:await probe(ffprobe,silent),imageAnalyses};
 }
 export async function muxFinal({silent,audio,subtitles,final,ffmpeg,ffprobe}){
- // Pad streams independently to 30.5s before using -shortest. This avoids
+ // Pad streams independently to 60.5s before using -shortest. This avoids
  // codec/container time-base rounding turning an intended 30.0s output into
  // a value fractionally below the strict 30s minimum.
- const minimumSafeDuration=30.5;
+ const minimumSafeDuration=60.5;
  const [videoDuration,audioDuration]=await Promise.all([probe(ffprobe,silent),probe(ffprobe,audio)]);
  if(!Number.isFinite(videoDuration)||!Number.isFinite(audioDuration)||videoDuration<=0||audioDuration<=0) {
   throw new Error("Cannot mux final video: invalid input stream duration.");
@@ -72,6 +72,6 @@ export async function muxFinal({silent,audio,subtitles,final,ffmpeg,ffprobe}){
  args.push("-c:v","libx264","-preset","veryfast","-crf","21","-c:a","aac","-b:a","192k","-shortest","-movflags","+faststart","-y",final);
  await run(ffmpeg,args);
  const duration=await probe(ffprobe,final);
- if(!Number.isFinite(duration)||duration<30||duration>60)throw new Error(`Final duration ${duration.toFixed(3)}s outside allowed 30-60s (video input ${videoDuration.toFixed(3)}s, audio input ${audioDuration.toFixed(3)}s).`);
+ if(!Number.isFinite(duration)||duration<60||duration>90)throw new Error(`Final duration ${duration.toFixed(3)}s outside allowed 60-90s (video input ${videoDuration.toFixed(3)}s, audio input ${audioDuration.toFixed(3)}s).`);
  return duration;
 }
