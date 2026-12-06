@@ -16,7 +16,8 @@
         "authentication": "headerAuth",
         "responseMode": "onReceived",
         "options": {}
-      }
+      },
+      "webhookId": "8f7a9d31-6c42-4e85-9b10-2d7c5a6e4f21"
     },
     {
       "id": "pub-normalize",
