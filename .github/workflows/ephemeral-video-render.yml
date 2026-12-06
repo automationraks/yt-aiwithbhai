@@ -79,7 +79,9 @@ jobs:
           node --version
           python --version
           node --check src/server.js
+          node --check src/image-animation.js
           node --check src/scene-assets.js
+          node scripts/visual-smoke-test.js
           node --check src/renderer.js
           node --check src/visual-storyboard.js
           node --check src/tts.js
