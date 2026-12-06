@@ -72,18 +72,37 @@ export async function POST(_request: Request, context: { params: Promise<{ id: s
     }, { status: 500 });
   }
 
+  // Remove the topic's scene-image job records and all historical script revisions.
+  const { error: sceneDeleteError } = await admin.from("scene_asset_jobs")
+    .delete().eq("owner_id", user.id).eq("idea_id", id);
+  if (sceneDeleteError) return NextResponse.json({ error: "Generated media was deleted, but scene-image records could not be cleared.", details: sceneDeleteError.message, deletedFiles }, { status: 500 });
+
+  const { error: revisionDeleteError } = await admin.from("content_idea_script_revisions")
+    .delete().eq("owner_id", user.id).eq("idea_id", id);
+  if (revisionDeleteError) return NextResponse.json({ error: "Generated media and scene records were deleted, but script revision history could not be cleared.", details: revisionDeleteError.message, deletedFiles }, { status: 500 });
+
   const { error: updateError } = await auth.from("content_ideas").update({
+    script_package: {},
+    hook: null,
+    outline: null,
+    approved_script_snapshot: null,
+    approved_script_hash: null,
+    video_segments: null,
     video_storage_path: null,
+    video_url: null,
+    video_transcript: null,
+    video_completed_at: null,
+    approved_at: null,
     video_production_status: "not_started",
-    video_verification: { stage: "video_discarded", discardedAt: new Date().toISOString(), deletedGeneratedFiles: deletedFiles },
+    video_verification: { stage: "topic_content_discarded", discardedAt: new Date().toISOString(), deletedGeneratedFiles: deletedFiles },
   }).eq("id", id).eq("owner_id", user.id);
-  if (updateError) return NextResponse.json({ error: "Media was deleted, but the video record could not be updated.", details: updateError.message }, { status: 500 });
+  if (updateError) return NextResponse.json({ error: "Media was deleted, but the topic's script and production records could not be cleared.", details: updateError.message, deletedFiles }, { status: 500 });
 
   await logWorkflowEvent({
     ownerId: user.id, ideaId: id, workflow: "video_production",
     eventKey: "generated_video_discarded", stage: "discarded", status: "completed",
-    message: "Owner discarded all generated video assets for this topic. Publication records and the approved script were retained.",
-    metadata: { storagePrefix: user.id + "/" + id, deletedFiles },
+    message: "Owner discarded all generated media, scene-image records, script content and script revisions for this topic. Publishing history was retained.",
+    metadata: { storagePrefix: user.id + "/" + id, deletedFiles, deletedSceneRecords: true, deletedScriptRevisions: true },
   });
-  return NextResponse.json({ ok: true, discarded: true, deletedFiles, retainedScript: true, retainedPublishingHistory: true });
+  return NextResponse.json({ ok: true, discarded: true, deletedFiles, deletedSceneRecords: true, deletedScriptRevisions: true, clearedScriptFields: true, retainedTopicMetadata: true, retainedPublishingHistory: true });
 }
