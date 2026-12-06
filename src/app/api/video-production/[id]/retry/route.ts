@@ -44,7 +44,7 @@ export async function POST(_request: Request, context: { params: Promise<{ id: s
   }
 
   // A completed video may be explicitly re-rendered after a renderer build update,
-  // but only when all 10 uploaded images still belong to this frozen script.
+  // but only when all 15 uploaded images still belong to this frozen script.
   const { data: assets, error: assetError } = await admin
     .from("scene_asset_jobs")
     .select("sequence,status,asset_storage_path,metadata")
@@ -56,7 +56,7 @@ export async function POST(_request: Request, context: { params: Promise<{ id: s
     return NextResponse.json({ error: "Could not verify uploaded scene images.", details: assetError.message }, { status: 500 });
   }
   const validAssets = Array.isArray(assets)
-    && assets.length === 10
+    && assets.length === 15
     && assets.every((asset, index) =>
       Number(asset.sequence) === index + 1
       && asset.status === "completed"
@@ -66,7 +66,7 @@ export async function POST(_request: Request, context: { params: Promise<{ id: s
 
   if (!validAssets) {
     return NextResponse.json({
-      error: "Re-render blocked. Upload all 10 scene images for the current approved script before retrying.",
+      error: "Re-render blocked. Upload all 15 scene images for the current approved script before retrying.",
     }, { status: 409 });
   }
 
