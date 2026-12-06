@@ -11,6 +11,10 @@ type OpportunityInstagramRef={mediaId:string;username:string;title:string;captio
 function narrationWords(value:string){
  return String(value??"").normalize("NFKC").toLocaleLowerCase().replace(/[^\p{L}\p{N}]+/gu," ").trim().split(/\s+/).filter(Boolean);
 }
+function narrationDurationSeconds(value:string){
+ const words=narrationWords(value).length;
+ return Math.max(30,Math.min(60,Math.round(words*60/145)));
+}
 async function createNarrationStoryboard(args:{title:string;topic:string;narration:string;duration:number;task:string}){
  const count=10;
  const slots=Array.from({length:count},(_,i)=>({sequence:i+1,startSeconds:Number((i*args.duration/count).toFixed(2)),endSeconds:Number(((i+1)*args.duration/count).toFixed(2))}));
@@ -106,7 +110,7 @@ async function createNarrationStoryboard(args:{title:string;topic:string;narrati
 
 const system = `You are the senior system-design educator, technical scriptwriter and motion-graphics director for AIWithBh@i. Use the supplied reference style: a precise, dark, animated architecture explainer with progressive diagram reveals and concise spoken teaching. Audience: software engineers, architects and IT professionals. Focus on practical AI system design, LLM architecture, RAG, agents, model serving, production reliability, security, evaluation and enterprise use cases across retail, healthcare, airlines, banking, finance and logistics. Return JSON only: {ideas:[{title,hook,industry,topic,format,language,audience,problem,architectureAngle,outline:[...],differentiation,whyNow,opportunityScore,sourceVideoIds:[...],sourceInstagramIds:[...],scriptPackage:{complexity,estimatedDurationSeconds,script,voiceover,instagramCaption,hashtags,youtubeTitle,youtubeDescription,videoStyle}}]}. Generate 6-10 original ideas, each citing at least one supplied YouTube video or Instagram post when relevant. Use only supplied IDs and never invent reference links or facts. Do not copy competitor titles. Prefer case-study-first scenario explainers with specific business context, real consequences, trade-offs and a clear payoff. Avoid generic news and shallow listicles.
 
-NARRATION: Produce one natural Indian English voiceover of 30-60 seconds. Start with a compelling 1-2 second hook, explain one clear story, and end with a concise takeaway/CTA. The narration must be coherent when read aloud. Keep technical claims accurate and avoid unsupported statistics.
+NARRATION: Produce one natural Indian English voiceover of 30-60 seconds at a measured 140-150 spoken words per minute. Match estimatedDurationSeconds to the actual spoken word count (approximately 2.4 words per second); never label a 30-second narration as 45 or 60 seconds. Aim for roughly 75-145 spoken words depending on intended duration. Start with a compelling 1-2 second hook, explain one clear story, and end with a concise takeaway/CTA. The narration must be coherent when read aloud. Keep technical claims accurate and avoid unsupported statistics.
 
 SCRIPT FIRST: Generate the complete, accurate narration and script only. Do not create scenes, image prompts, camera directions or storyboard content at this stage. A separate production step will create a storyboard from the owner-approved frozen narration.\n\nThe script and narration are the only outputs in this step. No storyboard or scene prompts.`;
 
@@ -168,8 +172,8 @@ export async function POST(){
    const complexity=pkg.complexity==="complex"?"complex":pkg.complexity==="medium"?"medium":"simple";
    const fallbackDuration=complexity==="complex"?55:complexity==="medium"?45:35;
    const requestedDuration=Number(pkg.estimatedDurationSeconds);
-   const duration=Number.isFinite(requestedDuration)?Math.max(30,Math.min(60,Math.round(requestedDuration))):Math.max(30,Math.min(60,fallbackDuration));
-   const voiceover=String(pkg.voiceover??pkg.script??"");
+   const voiceover=String(pkg.voiceover??pkg.script??"").trim();
+   const duration=voiceover?narrationDurationSeconds(voiceover):(Number.isFinite(requestedDuration)?Math.max(30,Math.min(60,Math.round(requestedDuration))):Math.max(30,Math.min(60,fallbackDuration)));
    const storyboard=voiceover.trim().length>=80?await createNarrationStoryboard({title,topic:String(item.topic??item.industry??"AI system design"),narration:voiceover,duration,task:"initial_idea_storyboard"}):{scenes:[]};const scenes=storyboard.scenes;const scriptPackage={complexity,estimatedDurationSeconds:duration,script:String(pkg.script??""),voiceover,scenes,instagramCaption:String(pkg.instagramCaption??""),hashtags:Array.isArray(pkg.hashtags)?pkg.hashtags.filter((x):x is string=>typeof x==="string").slice(0,15):[],youtubeTitle:String(pkg.youtubeTitle??title),youtubeDescription:String(pkg.youtubeDescription??""),videoStyle:String(pkg.videoStyle??"Vertical 9:16 technical architecture explainer; near-black grid canvas, grey system components, amber active paths, muted green success states, progressive diagram reveals, narration-synchronized captions, restrained motion")};
    return {owner_id:user.id,channel_workspace_id:ws.id,title,hook:String(item.hook??"").slice(0,700),outline:Array.isArray(item.outline)?item.outline.slice(0,12):[],format:"short",language:"en-IN",topic:String(item.topic??item.industry??"AI system design").slice(0,180),opportunity_score:Math.max(0,Math.min(100,Number(item.opportunityScore)||0)),source_video_ids:sourceIds,source_references:references,idea_key:key,status:"idea",script_package:scriptPackage,target_duration_seconds:duration,video_production_status:"not_started"};
  }))).filter(x=>x.title&&(x.source_video_ids.length>0||x.source_references.some(ref=>ref.platform==="instagram"))&&x.idea_key&&x.script_package.script.trim().length>0);
@@ -208,7 +212,7 @@ Do not generate a storyboard or visual prompts in this step. The approved narrat
    const pkg=generated.data as Record<string,unknown>;const rawPkg=(pkg.scriptPackage&&typeof pkg.scriptPackage==="object"?pkg.scriptPackage:{}) as Record<string,unknown>;
    const voiceover=String(rawPkg.voiceover??rawPkg.script??"").trim();
    if(voiceover.length<80)return NextResponse.json({error:"AI returned an incomplete narration. No changes were saved."},{status:502});
-   const duration=Math.max(30,Math.min(60,Math.round(Number(rawPkg.estimatedDurationSeconds)||Number(idea.target_duration_seconds)||42)));
+   const duration=narrationDurationSeconds(voiceover);
    const storyboard=await createNarrationStoryboard({title:String(pkg.title??idea.title),topic:String(pkg.topic??idea.topic),narration:voiceover,duration,task:"approved_script_storyboard"});
    const scenes=storyboard.scenes;
    generated={...generated,provider:storyboard.provider==="gemini"||storyboard.provider==="groq"?storyboard.provider:generated.provider,model:storyboard.model,fallbackUsed:generated.fallbackUsed||storyboard.fallbackUsed,usage:{inputTokens:generated.usage.inputTokens+storyboard.usage.inputTokens,outputTokens:generated.usage.outputTokens+storyboard.usage.outputTokens,totalTokens:generated.usage.totalTokens+storyboard.usage.totalTokens,estimatedCostUsd:generated.usage.estimatedCostUsd+storyboard.usage.estimatedCostUsd,costIsEstimate:true,durationMs:generated.usage.durationMs+storyboard.usage.durationMs}};
