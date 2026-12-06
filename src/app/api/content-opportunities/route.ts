@@ -13,10 +13,10 @@ function narrationWords(value:string){
 }
 function narrationDurationSeconds(value:string){
  const words=narrationWords(value).length;
- return Math.max(30,Math.min(60,Math.round(words*60/145)));
+ return Math.max(60,Math.min(90,Math.round(words*60/145)));
 }
 async function createNarrationStoryboard(args:{title:string;topic:string;narration:string;duration:number;task:string}){
- const count=10;
+ const count=15;
  const slots=Array.from({length:count},(_,i)=>({sequence:i+1,startSeconds:Number((i*args.duration/count).toFixed(2)),endSeconds:Number(((i+1)*args.duration/count).toFixed(2))}));
  const tokens=String(args.narration??"").trim().split(/\s+/).filter(Boolean);
  if(!tokens.length)throw new Error("Approved narration is empty.");
@@ -110,7 +110,7 @@ async function createNarrationStoryboard(args:{title:string;topic:string;narrati
 
 const system = `You are the senior system-design educator, technical scriptwriter and motion-graphics director for AIWithBh@i. Use the supplied reference style: a precise, dark, animated architecture explainer with progressive diagram reveals and concise spoken teaching. Audience: software engineers, architects and IT professionals. Focus on practical AI system design, LLM architecture, RAG, agents, model serving, production reliability, security, evaluation and enterprise use cases across retail, healthcare, airlines, banking, finance and logistics. Return JSON only: {ideas:[{title,hook,industry,topic,format,language,audience,problem,architectureAngle,outline:[...],differentiation,whyNow,opportunityScore,sourceVideoIds:[...],sourceInstagramIds:[...],scriptPackage:{complexity,estimatedDurationSeconds,script,voiceover,instagramCaption,hashtags,youtubeTitle,youtubeDescription,videoStyle}}]}. Generate 6-10 original ideas, each citing at least one supplied YouTube video or Instagram post when relevant. Use only supplied IDs and never invent reference links or facts. Do not copy competitor titles. Prefer case-study-first scenario explainers with specific business context, real consequences, trade-offs and a clear payoff. Avoid generic news and shallow listicles.
 
-NARRATION: Produce one natural Indian English voiceover of 30-60 seconds at a measured 140-150 spoken words per minute. Match estimatedDurationSeconds to the actual spoken word count (approximately 2.4 words per second); never label a 30-second narration as 45 or 60 seconds. Aim for roughly 75-145 spoken words depending on intended duration. Start with a compelling 1-2 second hook, explain one clear story, and end with a concise takeaway/CTA. The narration must be coherent when read aloud. Keep technical claims accurate and avoid unsupported statistics.
+NARRATION: Produce one natural Indian English voiceover of 60-90 seconds at a measured 140-150 spoken words per minute. Match estimatedDurationSeconds to the actual spoken word count (approximately 2.4 words per second); never label a 30-second narration as 45 or 60 seconds. Aim for roughly 145-225 spoken words depending on intended duration. Start with a compelling 1-2 second hook, explain one clear story, and end with a concise takeaway/CTA. The narration must be coherent when read aloud. Keep technical claims accurate and avoid unsupported statistics.
 
 SCRIPT FIRST: Generate the complete, accurate narration and script only. Do not create scenes, image prompts, camera directions or storyboard content at this stage. A separate production step will create a storyboard from the owner-approved frozen narration.\n\nThe script and narration are the only outputs in this step. No storyboard or scene prompts.`;
 
@@ -199,13 +199,13 @@ export async function PATCH(request:Request){
   if(!comments)return NextResponse.json({error:"Regeneration instructions are required."},{status:400});
   try{
    const system=`You are the senior editorial strategist, technical fact-checker, short-form documentary writer and visual director for AIWithBh@i. Audience: software engineers, architects and IT professionals. Return JSON only with title, hook, outline, topic and scriptPackage. scriptPackage must include complexity, estimatedDurationSeconds, script, voiceover, instagramCaption, hashtags, youtubeTitle, youtubeDescription, videoStyle.
-Create a genuinely new and improved editorial treatment of the same underlying topic, not a paraphrase. Preserve useful source evidence. Do not invent facts, statistics or customer stories. Use natural, confident Indian English, 30-60 seconds, a strong technical hook, one concrete system-design scenario and a step-by-step explanation following the request or data flow. Explain what each key component does, why the connection exists, one meaningful trade-off and a concise takeaway. Speak like a calm senior engineer teaching another engineer: measured pace, short clear sentences, precise terminology, no hype, exaggerated reactions or generic engagement bait. Use punctuation to create natural pauses. Script and voiceover must contain exactly the same spoken words.
+Create a genuinely new and improved editorial treatment of the same underlying topic, not a paraphrase. Preserve useful source evidence. Do not invent facts, statistics or customer stories. Use natural, confident Indian English, 60-90 seconds, a strong technical hook, one concrete system-design scenario and a step-by-step explanation following the request or data flow. Explain what each key component does, why the connection exists, one meaningful trade-off and a concise takeaway. Speak like a calm senior engineer teaching another engineer: measured pace, short clear sentences, precise terminology, no hype, exaggerated reactions or generic engagement bait. Use punctuation to create natural pauses. Script and voiceover must contain exactly the same spoken words.
 Do not generate a storyboard or visual prompts in this step. The approved narration is frozen first; a separate storyboard pass will create scene visuals from exact narration excerpts.`;
    const regenerationInput={brand:"AIWithBh@i",title:idea.title,hook:idea.hook,topic:idea.topic,outline:idea.outline,industry:idea.industry,problem:idea.problem,architectureAngle:idea.architecture_angle,sourceReferences:idea.source_references,existingScriptPackage:idea.script_package,ownerInstructions:comments,optionalOwnerEditedNarration:typeof body.editedNarration==="string"?body.editedNarration.slice(0,5000):""};
    let generated:Awaited<ReturnType<typeof generateResearchJson>>;
    try{generated=await generateResearchJson(system,JSON.stringify(regenerationInput));}
    catch{
-    const compact=`Return valid JSON only. Create a fresh 42-second Indian-English tech documentary short about the supplied topic. JSON keys: title,hook,outline,topic,scriptPackage. scriptPackage keys: complexity,estimatedDurationSeconds (42),script,voiceover,instagramCaption,hashtags,youtubeTitle,youtubeDescription,videoStyle. Script and voiceover identical. Do not return scenes or visual prompts in this script-writing pass. No unsupported facts.`;
+    const compact=`Return valid JSON only. Create a fresh 60-second Indian-English tech documentary short about the supplied topic. JSON keys: title,hook,outline,topic,scriptPackage. scriptPackage keys: complexity,estimatedDurationSeconds (60),script,voiceover,instagramCaption,hashtags,youtubeTitle,youtubeDescription,videoStyle. Script and voiceover identical. Do not return scenes or visual prompts in this script-writing pass. No unsupported facts.`;
     try{generated=await generateResearchJson(compact,JSON.stringify(regenerationInput));}
     catch(retryError){throw new Error("Content generation failed after retry: "+(retryError instanceof Error?retryError.message:"unknown AI error"));}
    }
@@ -260,20 +260,20 @@ Do not generate a storyboard or visual prompts in this step. The approved narrat
    if(["queued","processing"].includes(state))return NextResponse.json({error:"This idea already has an active render."},{status:409});
    const approvedScript=String(existing.script_package?.voiceover||existing.script_package?.script||"").trim();
    if(!approvedScript)return NextResponse.json({error:"Approved narration is missing."},{status:422});
-   const duration=Math.max(30,Math.min(60,Number(existing.target_duration_seconds)||45));
+   const duration=Math.max(60,Math.min(90,Number(existing.target_duration_seconds)||60));
    const {createHash}=await import("node:crypto");const scriptHash=createHash("sha256").update(approvedScript,"utf8").digest("hex");
    let storyboard:Awaited<ReturnType<typeof createNarrationStoryboard>>;
    try{storyboard=await createNarrationStoryboard({title:existing.title,topic:existing.topic,narration:approvedScript,duration,task:"approved_script_storyboard"});}
    catch(error){return NextResponse.json({error:"Could not create the 10-scene storyboard.",details:error instanceof Error?error.message:"Unknown error."},{status:503});}
-   if(storyboard.scenes.length!==10)return NextResponse.json({error:"Storyboard must contain exactly 10 scenes."},{status:503});
+   if(storyboard.scenes.length!==15)return NextResponse.json({error:"Storyboard must contain exactly 15 scenes."},{status:503});
    const segments=storyboard.scenes.map(scene=>({sequence:scene.sequence,startSeconds:scene.startSeconds,endSeconds:scene.endSeconds,durationSeconds:Number((scene.endSeconds-scene.startSeconds).toFixed(2)),narration:scene.narration,visualPrompt:scene.visualPrompt,visualType:scene.visualType,diagramNodes:scene.diagramNodes,cameraMotion:scene.cameraMotion,onScreenText:scene.onScreenText,outputStoragePath:user.id+"/"+existing.id+"/segments/segment-"+String(scene.sequence).padStart(2,"0")+".mp4"}));
-   const snapshot={status:"approved",approved_at:new Date().toISOString(),approved_script_snapshot:approvedScript,approved_script_hash:scriptHash,script_package:{...(existing.script_package??{}),scenes:storyboard.scenes},video_segments:segments,video_production_status:"not_started",video_verification:{stage:"awaiting_source_image_upload",scriptHash,sceneCount:10,visualMode:"uploaded_image_animation"}};
+   const snapshot={status:"approved",approved_at:new Date().toISOString(),approved_script_snapshot:approvedScript,approved_script_hash:scriptHash,script_package:{...(existing.script_package??{}),scenes:storyboard.scenes},video_segments:segments,video_production_status:"not_started",video_verification:{stage:"awaiting_source_image_upload",scriptHash,sceneCount:15,visualMode:"uploaded_image_animation"}};
    const {data:locked,error:lockError}=await s.from("content_ideas").update(snapshot).eq("id",existing.id).eq("owner_id",user.id).select("*").maybeSingle();
    if(lockError||!locked)return NextResponse.json({error:"Could not freeze the approved script and storyboard.",details:lockError?.message},{status:500});
    // Remove legacy/generated scene records so the new manual 10-scene upload set starts clean.
    const {error:clearSceneError}=await s.from("scene_asset_jobs").delete().eq("owner_id",user.id).eq("idea_id",existing.id);
    if(clearSceneError)return NextResponse.json({error:"Script approved, but old scene asset records could not be reset.",details:clearSceneError.message},{status:500});
-   await logWorkflowEvent({ownerId:user.id,ideaId:existing.id,workflow:"video_production",eventKey:"script_approved_for_uploaded_image_animation",stage:"awaiting_source_image_upload",status:"queued",message:"Script approved; upload one source image for each narration scene before narration-synchronized image animation.",metadata:{sceneCount:10,scriptHash}});
+   await logWorkflowEvent({ownerId:user.id,ideaId:existing.id,workflow:"video_production",eventKey:"script_approved_for_uploaded_image_animation",stage:"awaiting_source_image_upload",status:"queued",message:"Script approved; upload one source image for each narration scene before narration-synchronized image animation.",metadata:{sceneCount:15,scriptHash}});
    return NextResponse.json({idea:locked,productionDispatch:"awaiting_source_image_upload",segments:10});
  }
  const {data,error}=await s.from("content_ideas").update({status:body.status}).eq("id",body.id).eq("owner_id",user.id).select("*").maybeSingle();
