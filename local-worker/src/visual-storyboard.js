@@ -27,8 +27,8 @@ function nodeLabels(segment){
 }
 function sceneKind(segment){
  const s=(String(segment.visualType??"")+" "+String(segment.visualPrompt??"")+" "+String(segment.narration??"")).toLowerCase();
- if(/code|api|json|sql|query|function|token/.test(s))return "code-flow";
  if(/retriev|vector|embedding|rag|search/.test(s))return "retrieval-flow";
+ if(/code|api|json|sql|query|function|token/.test(s))return "code-flow";
  if(/model|inference|gpu|serving/.test(s))return "model-flow";
  if(/event|queue|stream|message/.test(s))return "event-flow";
  if(/security|auth|identity|permission|policy/.test(s))return "security-flow";
