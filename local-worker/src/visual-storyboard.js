@@ -86,15 +86,15 @@ function architectureDiagram(p,segment,headline,detail){
  const raw=Array.isArray(segment.diagramNodes)?segment.diagramNodes:[];
  const nodes=raw.map(value=>clean(value).slice(0,32)).filter(Boolean).slice(0,4);
  const labels=nodes.length>=2?nodes:["Incoming request","Routing layer","Target service","Response"].slice(0,3);
- const count=labels.length,top=430,nodeW=850,nodeH=150,gap=95;
+ const count=labels.length,top=360,nodeW=850,nodeH=125,gap=65;
  const active=Math.min(count-1,Math.floor(p*count));
  const cards=labels.map((label,i)=>{
   const y=top+i*(nodeH+gap),isActive=i===active,stroke=isActive?palette.amber:"#626970",fill=isActive?"#29251d":"#171a1e";
   const sub=i===0?"SOURCE":i===count-1?"DESTINATION":"PROCESSING STEP";
   return rounded(115,y,nodeW,nodeH,fill,stroke)+text(String(i+1).padStart(2,"0"),155,y+57,24,isActive?palette.amber:palette.muted,700)+text(label,220,y+72,35,palette.white,700)+text(sub,220,y+112,16,palette.muted,600)+(i<count-1?line(540,y+nodeH,540,y+nodeH+gap-15,isActive?palette.green:"#777d83",5,.9):"")+(i<count-1?circle(540,y+nodeH+gap-15,8,isActive?palette.green:"#777d83"):"");
  }).join("");
- const flowY=top+(count-1)*(nodeH+gap)+nodeH+90;
- return rounded(75,300,930,110,"#111418","#383e44")+text("SYSTEM FLOW / NARRATION-ALIGNED",110,365,22,palette.muted,700)+cards+text(headline,540,Math.min(1740,flowY+40),31,palette.amber,700,"middle")+text(detail,540,Math.min(1810,flowY+100),19,palette.muted,500,"middle");
+ const flowY=top+(count-1)*(nodeH+gap)+nodeH+45;
+ return rounded(75,300,930,110,"#111418","#383e44")+text("SYSTEM FLOW / NARRATION-ALIGNED",110,365,22,palette.muted,700)+cards+text(headline,540,Math.min(1320,flowY+35),29,palette.amber,700,"middle")+text(detail,540,Math.min(1390,flowY+85),18,palette.muted,500,"middle");
 }
 function sceneBody(kind,p,headline,detail,segment){
  return architectureDiagram(p,segment,headline,detail);
