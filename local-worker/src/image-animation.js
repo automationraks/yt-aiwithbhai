@@ -105,18 +105,20 @@ export async function renderUploadedImageFrames({ image, mimeType, analysis, nar
   const base = await sharp(image).rotate().resize(WIDTH, HEIGHT, { fit: "contain", background: "#05080d" }).png().toBuffer();
   const narrationTokens = words(narration);
   const spoken = wordTimestamps.filter(word => Number(word.end) > sceneStart && Number(word.start) < sceneEnd);
-  const localTokens = spoken.map(word => words(word.text)[0] ?? "").filter(Boolean);
+  const spokenTokens = spoken.map(word => words(word.text)[0] ?? "");
   const regions = analysis.regions.map((region, regionIndex) => {
     const [x, y, w, h] = region.bbox;
-    const match = cueWindow(region.cue, narrationTokens);
-    let startIndex = match?.start ?? Math.floor(regionIndex * localTokens.length / analysis.regions.length);
-    let endIndex = match?.end ?? Math.max(startIndex, Math.floor((regionIndex + 1) * localTokens.length / analysis.regions.length) - 1);
     const cue = words(region.cue);
-    const spokenStart = spoken.findIndex(word => cue.length && words(word.text)[0] === cue[0]);
-    if (spokenStart >= 0) startIndex = spokenStart;
-    const spokenEnd = spokenStart >= 0 ? Math.min(spoken.length - 1, spokenStart + cue.length - 1) : endIndex;
-    const first = spoken[Math.max(0, Math.min(spoken.length - 1, startIndex))];
-    const last = spoken[Math.max(0, Math.min(spoken.length - 1, spokenEnd))];
+    let spokenStart = -1;
+    for (let candidate = 0; cue.length && candidate <= spokenTokens.length - cue.length; candidate++) {
+      if (cue.every((token, offset) => spokenTokens[candidate + offset] === token)) { spokenStart = candidate; break; }
+    }
+    const narrationMatch = cueWindow(region.cue, narrationTokens);
+    if (spokenStart < 0 && narrationMatch) spokenStart = Math.min(Math.max(0, spoken.length - 1), Math.round(narrationMatch.start / Math.max(1, narrationTokens.length) * spoken.length));
+    if (spokenStart < 0) spokenStart = Math.floor(regionIndex * spoken.length / analysis.regions.length);
+    const spokenEnd = Math.min(spoken.length - 1, spokenStart + Math.max(0, cue.length - 1));
+    const first = spoken[spokenStart];
+    const last = spoken[spokenEnd];
     return { ...region, start: first ? Math.max(sceneStart, Number(first.start)) : sceneStart + regionIndex / analysis.regions.length * (sceneEnd - sceneStart), end: last ? Math.min(sceneEnd, Number(last.end)) : sceneStart + (regionIndex + 1) / analysis.regions.length * (sceneEnd - sceneStart), pixelBox: { x: offsetX + x * drawWidth, y: offsetY + y * drawHeight, w: Math.max(18, w * drawWidth), h: Math.max(18, h * drawHeight) } };
   });
   const duration = Math.max(0.1, sceneEnd - sceneStart), count = Math.ceil(duration * fps);
