@@ -81,7 +81,7 @@ async function processRenderJob(row){
   atempo:Number((audioSeconds/target).toFixed(4))
  });
  const segments=j.segments.map(s=>({...s,durationSeconds:Number(s.durationSeconds)})),planTotal=segments.reduce((n,s)=>n+s.durationSeconds,0);
- if(target<60||target>90||Math.abs(planTotal-target)>1.5)throw new Error("Segment timeline must total 30–60 seconds and match the target duration.");
+ if(target<60||target>90||Math.abs(planTotal-target)>1.5)throw new Error("Segment timeline must total 60–90 seconds and match the target duration.");
  const srt=path.join(work,"captions.srt");
  const narrationAlignment=await transcribe(adjusted);
  if(!Array.isArray(narrationAlignment.segments)||!narrationAlignment.segments.length||!Array.isArray(narrationAlignment.words)||!narrationAlignment.words.length)throw new Error("Whisper could not produce word-level timestamps for the generated narration.");
