@@ -5,6 +5,7 @@ import os from "node:os";
 import {spawn} from "node:child_process";
 import {createClient} from "@supabase/supabase-js";
 import {synthesizeApprovedScript} from "./tts.js";
+import {ensureSceneAssets} from "./scene-assets.js";
 import {renderSegments,muxFinal,writeSubtitles} from "./renderer.js";
 for(const key of ["SUPABASE_URL","SUPABASE_SERVICE_ROLE_KEY","GEMINI_API_KEY"])if(!process.env[key])throw new Error("Missing environment variable "+key);
 if(!process.env.RENDER_WORKER_SECRET&&!process.env.N8N_WEBHOOK_SECRET)throw new Error("Missing RENDER_WORKER_SECRET (or legacy N8N_WEBHOOK_SECRET).");
@@ -82,9 +83,19 @@ async function processRenderJob(row){
  });
  const segments=j.segments.map(s=>({...s,durationSeconds:Number(s.durationSeconds)})),planTotal=segments.reduce((n,s)=>n+s.durationSeconds,0);
  if(target<30||target>60||Math.abs(planTotal-target)>1.5)throw new Error("Segment timeline must total 30–60 seconds and match the target duration.");
- await logEvent(row,"segment_render_started","segment_rendering","started","Rendering the approved storyboard into ordered video segments.",{segmentCount:segments.length});
- // Render the approved narration as native animated architecture diagrams; no external scene-image assets are required.
- const rendered=await renderSegments({job:{...j,segments},workDir:work,stockDir:stock,ffmpeg,ffprobe});
+ await logEvent(row,"segment_render_started","segment_rendering","started","Rendering each narration segment with its matching uploaded scene image.",{segmentCount:segments.length});
+ // The approved render must use all 10 uploaded images, in sequence. Fail closed if any image is missing or belongs to another approved script.
+ const sceneAssets=await ensureSceneAssets({db,job:row,segments});
+ const sceneImageDir=path.join(work,"scene-assets");await fs.mkdir(sceneImageDir,{recursive:true});
+ const sceneImagePaths=[];
+ for(const asset of sceneAssets){
+  const {data:imageData,error:imageError}=await db.storage.from("generated-videos").download(asset.asset_storage_path);
+  if(imageError||!imageData)throw new Error("Could not download uploaded scene image "+asset.sequence+": "+(imageError?.message||"empty storage response"));
+  const imagePath=path.join(sceneImageDir,"scene-"+String(asset.sequence).padStart(2,"0"))+".image";
+  await fs.writeFile(imagePath,Buffer.from(await imageData.arrayBuffer()));
+  sceneImagePaths.push(imagePath);
+ }
+ const rendered=await renderSegments({job:{...j,segments},workDir:work,sceneImagePaths,ffmpeg,ffprobe});
  await logEvent(row,"segment_render_completed","segment_rendering","completed","All video segments rendered in sequence.",{segmentCount:rendered.clips.length});
  const srt=path.join(work,"captions.srt");const narrationAlignment=await transcribe(adjusted);if(!Array.isArray(narrationAlignment.segments)||!narrationAlignment.segments.length)throw new Error("Whisper could not align captions to the generated narration audio.");await writeSubtitles(narrationAlignment,srt);
  const duration=await muxFinal({silent:rendered.silent,audio:adjusted,subtitles:srt,final,ffmpeg,ffprobe});
