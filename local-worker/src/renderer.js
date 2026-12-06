@@ -36,12 +36,13 @@ export async function renderSegments({job,workDir,ffmpeg,ffprobe,sceneAssets,nar
  if(!Array.isArray(sceneAssets)||sceneAssets.length!==job.segments.length||sceneAssets.length!==10)throw new Error("Rendering requires one uploaded source image for each of the 10 narration scenes.");
  const words=Array.isArray(narrationAlignment?.words)?narrationAlignment.words:[];
  if(!words.length)throw new Error("Word-level narration timestamps are required for image animation.");
- const clips=[];
+ const clips=[],imageAnalyses=[];
  for(let i=0;i<job.segments.length;i++){
   const seg=job.segments[i],duration=validateSceneDuration(seg.durationSeconds);
   const asset=sceneAssets.find(item=>Number(item.sequence)===Number(seg.sequence));
   if(!asset?.buffer||!asset?.mimeType)throw new Error("Uploaded source image is missing for scene "+seg.sequence+".");
   const analysis=await analyzeUploadedImage({image:asset.buffer,mimeType:asset.mimeType,narration:seg.narration,sequence:seg.sequence});
+  imageAnalyses.push({sequence:seg.sequence,summary:analysis.imageSummary,regionCount:analysis.regions.length,confidence:analysis.averageConfidence,regions:analysis.regions.map(region=>({label:region.label,cue:region.cue,confidence:region.confidence}))});
   const storyboard=await renderUploadedImageFrames({image:asset.buffer,mimeType:asset.mimeType,analysis,narration:seg.narration,wordTimestamps:words,sceneStart:Number(seg.startSeconds),sceneEnd:Number(seg.endSeconds),workDir,index:i,fps:8});
   const clip=path.join(workDir,`clip-${String(i+1).padStart(2,"0")}.mp4`);
   await run(ffmpeg,["-framerate",String(storyboard.fps),"-i",path.join(storyboard.dir,"frame-%04d.png"),"-vf","scale=1080:1920:flags=lanczos,format=yuv420p","-t",String(duration),"-an","-r","24","-c:v","libx264","-preset","veryfast","-crf","21","-pix_fmt","yuv420p","-movflags","+faststart","-y",clip]);
@@ -51,7 +52,7 @@ export async function renderSegments({job,workDir,ffmpeg,ffprobe,sceneAssets,nar
  await fs.writeFile(list,clips.map(x=>"file '"+x.replaceAll("\\","/").replaceAll("'","'\\''")+"'").join("\n"),"utf8");
  const silent=path.join(workDir,"silent.mp4");
  await run(ffmpeg,["-f","concat","-safe","0","-i",list,"-c","copy","-y",silent]);
- return {clips,silent,duration:await probe(ffprobe,silent)};
+ return {clips,silent,duration:await probe(ffprobe,silent),imageAnalyses};
 }
 export async function muxFinal({silent,audio,subtitles,final,ffmpeg,ffprobe}){
  // Pad streams independently to 30.5s before using -shortest. This avoids
