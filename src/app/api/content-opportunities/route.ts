@@ -260,6 +260,7 @@ Do not generate a storyboard or visual prompts in this step. The approved narrat
    if(["queued","processing"].includes(state))return NextResponse.json({error:"This idea already has an active render."},{status:409});
    const approvedScript=String(existing.script_package?.voiceover||existing.script_package?.script||"").trim();
    if(!approvedScript)return NextResponse.json({error:"Approved narration is missing."},{status:422});
+   if(narrationWords(approvedScript).length<140)return NextResponse.json({error:"This narration is shorter than 60 seconds. Regenerate or extend it to at least 140 spoken words before approval."},{status:422});
    const duration=Math.max(60,Math.min(90,Number(existing.target_duration_seconds)||60));
    const {createHash}=await import("node:crypto");const scriptHash=createHash("sha256").update(approvedScript,"utf8").digest("hex");
    let storyboard:Awaited<ReturnType<typeof createNarrationStoryboard>>;
