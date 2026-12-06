@@ -106,7 +106,7 @@ export async function renderUploadedImageFrames({ image, mimeType, analysis, nar
   const narrationTokens = words(narration);
   const spoken = wordTimestamps.filter(word => Number(word.end) > sceneStart && Number(word.start) < sceneEnd);
   const spokenTokens = spoken.map(word => words(word.text)[0] ?? "");
-  const regions = analysis.regions.map((region, regionIndex) => {
+  const regions = analysis.regions.map(region => {
     const [x, y, w, h] = region.bbox;
     const cue = words(region.cue);
     let spokenStart = -1;
