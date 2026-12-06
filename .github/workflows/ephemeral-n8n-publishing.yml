@@ -59,8 +59,33 @@ jobs:
           docker run -d --name ephemeral-n8n --publish 127.0.0.1:5678:5678 -v ephemeral-n8n-data:/home/node/.n8n             -e N8N_ENCRYPTION_KEY="$N8N_ENCRYPTION_KEY" -e N8N_HOST=0.0.0.0 -e N8N_PORT=5678 -e N8N_PROTOCOL=http             -e WEBHOOK_URL=http://127.0.0.1:5678/ -e N8N_SECURE_COOKIE=false -e N8N_DIAGNOSTICS_ENABLED=false             -e N8N_PERSONALIZATION_ENABLED=false -e N8N_TEMPLATES_ENABLED=false -e N8N_BLOCK_ENV_ACCESS_IN_NODE=false             -e N8N_RUNNERS_ENABLED=true -e N8N_RUNNERS_MODE=internal             -e NEXT_PUBLIC_APP_URL="$APP_URL" -e N8N_RUNNER_SECRET="$RUNNER_SECRET" -e N8N_PUBLISHING_CALLBACK_SECRET="$CALLBACK_SECRET"             -e META_GRAPH_API_VERSION="${META_GRAPH_API_VERSION:-v25.0}"             -e YOUTUBE_DEFAULT_PRIVACY_STATUS="${YOUTUBE_DEFAULT_PRIVACY_STATUS:-public}" "$N8N_IMAGE"
           ready=false
           for attempt in $(seq 1 40); do if curl --fail --silent http://127.0.0.1:5678/healthz >/dev/null; then ready=true;break;fi;sleep 2;done
-          [ "$ready" = true ]
-          curl --fail-with-body --silent --show-error --max-time 2400 -H "Content-Type: application/json" --data-binary @"$RUNNER_TEMP/payload.json" http://127.0.0.1:5678/webhook/aiwithbhai-publishing -o "$RUNNER_TEMP/result.json"
+          if [ "$ready" != true ]; then
+            echo "Temporary n8n did not become healthy. Container logs:"
+            docker logs ephemeral-n8n || true
+            exit 1
+          fi
+          webhook_url="http://127.0.0.1:5678/webhook/aiwithbhai-publishing"
+          webhook_status=""
+          for attempt in $(seq 1 15); do
+            webhook_status="$(curl --silent --show-error --max-time 2400 -H "Content-Type: application/json" --data-binary @"$RUNNER_TEMP/payload.json" -o "$RUNNER_TEMP/result.json" -w "%{http_code}" "$webhook_url" || true)"
+            if [[ "$webhook_status" =~ ^2[0-9][0-9]$ ]]; then
+              break
+            fi
+            if [ "$webhook_status" != "404" ]; then
+              echo "Publishing webhook returned HTTP ${webhook_status:-000}. Response:"
+              cat "$RUNNER_TEMP/result.json" 2>/dev/null || true
+              docker logs ephemeral-n8n || true
+              exit 1
+            fi
+            echo "Publishing webhook is not registered yet (attempt $attempt/15); waiting 2 seconds."
+            sleep 2
+          done
+          if [[ ! "$webhook_status" =~ ^2[0-9][0-9]$ ]]; then
+            echo "Publishing webhook remained unavailable (HTTP ${webhook_status:-000}). n8n logs:"
+            docker logs ephemeral-n8n || true
+            cat "$RUNNER_TEMP/result.json" 2>/dev/null || true
+            exit 1
+          fi
       - name: Report runner completion
         if: always()
         continue-on-error: true
