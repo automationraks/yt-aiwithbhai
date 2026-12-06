@@ -5,7 +5,7 @@ import os from "node:os";
 import {spawn} from "node:child_process";
 import {createClient} from "@supabase/supabase-js";
 import {synthesizeApprovedScript} from "./tts.js";
-import {renderSegments,muxFinal,writeApprovedScriptSubtitles} from "./renderer.js";
+import {renderSegments,muxFinal,writeSubtitles} from "./renderer.js";
 import {ensureSceneAssets} from "./scene-assets.js";
 for(const key of ["SUPABASE_URL","SUPABASE_SERVICE_ROLE_KEY","GEMINI_API_KEY"])if(!process.env[key])throw new Error("Missing environment variable "+key);
 if(!process.env.RENDER_WORKER_SECRET&&!process.env.N8N_WEBHOOK_SECRET)throw new Error("Missing RENDER_WORKER_SECRET (or legacy N8N_WEBHOOK_SECRET).");
@@ -70,7 +70,7 @@ async function processRenderJob(row){
  if(ratio<0.82||ratio>1.2)throw new Error(
   "Narration duration mismatch: actual="+audioSeconds.toFixed(2)+"s, target="+target.toFixed(2)+"s, ratio="+ratio.toFixed(4)+", allowed="+minAllowedSeconds.toFixed(2)+"–"+maxAllowedSeconds.toFixed(2)+"s (0.82–1.20x)."
  );
- const adjusted=path.join(work,"voice-adjusted.wav");await exec(ffmpeg,["-i",wav,"-filter:a",`atempo=${(audioSeconds/target).toFixed(4)}`,"-ac","1","-ar","24000","-y",adjusted]);
+ const adjusted=path.join(work,"voice-adjusted.wav");await exec(ffmpeg,["-i",wav,"-filter:a",`atempo=${(audioSeconds/target).toFixed(4)},loudnorm=I=-16:TP=-1.5:LRA=11`,"-ac","2","-ar","48000","-y",adjusted]);
  const adjustedSeconds=await probe(adjusted);
  if(!Number.isFinite(adjustedSeconds)||Math.abs(adjustedSeconds-target)>0.75)throw new Error(
   "Narration duration normalization failed: adjusted="+adjustedSeconds.toFixed(2)+"s, target="+target.toFixed(2)+"s."
@@ -104,7 +104,7 @@ async function processRenderJob(row){
  }
  const rendered=await renderSegments({job:{...j,segments},workDir:work,stockDir:stock,ffmpeg,ffprobe});
  await logEvent(row,"segment_render_completed","segment_rendering","completed","All video segments rendered in sequence.",{segmentCount:rendered.clips.length});
- const srt=path.join(work,"captions.srt");await writeApprovedScriptSubtitles(j.approvedScript,await probe(adjusted),srt);
+ const srt=path.join(work,"captions.srt");const narrationAlignment=await transcribe(adjusted);if(!Array.isArray(narrationAlignment.segments)||!narrationAlignment.segments.length)throw new Error("Whisper could not align captions to the generated narration audio.");await writeSubtitles(narrationAlignment,srt);
  const duration=await muxFinal({silent:rendered.silent,audio:adjusted,subtitles:srt,final,ffmpeg,ffprobe});
  const asr=await transcribe(final),results=[];for(let i=0;i<rendered.clips.length;i++){await upload(rendered.clips[i],segments[i].outputStoragePath);results.push({sequence:segments[i].sequence,storagePath:segments[i].outputStoragePath,status:"completed"});}
  await upload(final,j.storage.finalPath);
