@@ -103,7 +103,7 @@
         "sendBody": true,
         "contentType": "json",
         "specifyBody": "json",
-        "jsonBody": "={{ {ownerId:$json.ownerId,ideaId:$json.ideaId,videoStoragePath:$json.videoStoragePath} }}",
+        "jsonBody": "={{ {ownerId: $('Validate and split platform targets').item.json.ownerId, ideaId: $('Validate and split platform targets').item.json.ideaId, videoStoragePath: $('Validate and split platform targets').item.json.videoStoragePath} }}",
         "options": {
           "timeout": 30000
         }
@@ -119,7 +119,7 @@
         300
       ],
       "parameters": {
-        "jsCode": "const prev=$('Create temporary Supabase video URL').item.json; const signed=prev.signedURL??prev.signedUrl; if(!signed || !String(signed).startsWith('http')) throw new Error('Application did not return an absolute signed video URL.'); return [{json:{...$json,videoUrl:signed}}];"
+        "jsCode": "const base=$('Validate and split platform targets').item.json; const signed=$json.signedURL??$json.signedUrl; if(!signed || !String(signed).startsWith('http')) throw new Error('Application did not return an absolute signed video URL.'); return [{json:{...base,videoUrl:signed}}];"
       }
     },
     {
