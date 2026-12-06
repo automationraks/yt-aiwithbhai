@@ -1,7 +1,7 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 import {spawn} from "node:child_process";
-import {renderConceptFrames} from "./visual-storyboard.js";
+import {analyzeUploadedImage,renderUploadedImageFrames} from "./image-animation.js";
 
 function run(bin,args){return new Promise((resolve,reject)=>{const p=spawn(bin,args,{windowsHide:true});let err="";p.stderr.on("data",d=>err=(err+d.toString()).slice(-5000));p.on("error",reject);p.on("close",c=>c===0?resolve():reject(new Error(`${path.basename(bin)} exited ${c}: ${err}`)));});}
 function capture(bin,args){return new Promise((resolve,reject)=>{const p=spawn(bin,args,{windowsHide:true});let out="",err="";p.stdout.on("data",d=>out+=d);p.stderr.on("data",d=>err+=d);p.on("error",reject);p.on("close",c=>c===0?resolve(out):reject(new Error(err)));});}
@@ -32,11 +32,17 @@ export function validateSceneDuration(value){
  return duration;
 }
 
-export async function renderSegments({job,workDir,ffmpeg,ffprobe}){
+export async function renderSegments({job,workDir,ffmpeg,ffprobe,sceneAssets,narrationAlignment}){
+ if(!Array.isArray(sceneAssets)||sceneAssets.length!==job.segments.length||sceneAssets.length!==10)throw new Error("Rendering requires one uploaded source image for each of the 10 narration scenes.");
+ const words=Array.isArray(narrationAlignment?.words)?narrationAlignment.words:[];
+ if(!words.length)throw new Error("Word-level narration timestamps are required for image animation.");
  const clips=[];
  for(let i=0;i<job.segments.length;i++){
   const seg=job.segments[i],duration=validateSceneDuration(seg.durationSeconds);
-  const storyboard=await renderConceptFrames({job,segment:seg,workDir,index:i,duration,fps:8});
+  const asset=sceneAssets.find(item=>Number(item.sequence)===Number(seg.sequence));
+  if(!asset?.buffer||!asset?.mimeType)throw new Error("Uploaded source image is missing for scene "+seg.sequence+".");
+  const analysis=await analyzeUploadedImage({image:asset.buffer,mimeType:asset.mimeType,narration:seg.narration,sequence:seg.sequence});
+  const storyboard=await renderUploadedImageFrames({image:asset.buffer,mimeType:asset.mimeType,analysis,narration:seg.narration,wordTimestamps:words,sceneStart:Number(seg.startSeconds),sceneEnd:Number(seg.endSeconds),workDir,index:i,fps:8});
   const clip=path.join(workDir,`clip-${String(i+1).padStart(2,"0")}.mp4`);
   await run(ffmpeg,["-framerate",String(storyboard.fps),"-i",path.join(storyboard.dir,"frame-%04d.png"),"-vf","scale=1080:1920:flags=lanczos,format=yuv420p","-t",String(duration),"-an","-r","24","-c:v","libx264","-preset","veryfast","-crf","21","-pix_fmt","yuv420p","-movflags","+faststart","-y",clip]);
   clips.push(clip);
