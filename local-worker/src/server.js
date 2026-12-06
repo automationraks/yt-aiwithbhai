@@ -82,10 +82,21 @@ async function processRenderJob(row){
  });
  const segments=j.segments.map(s=>({...s,durationSeconds:Number(s.durationSeconds)})),planTotal=segments.reduce((n,s)=>n+s.durationSeconds,0);
  if(target<30||target>60||Math.abs(planTotal-target)>1.5)throw new Error("Segment timeline must total 30–60 seconds and match the target duration.");
- await logEvent(row,"segment_render_started","segment_rendering","started","Rendering narration-synchronized animated technical diagrams.",{segmentCount:segments.length,visualMode:"animated_diagrams"});
- const rendered=await renderSegments({job:{...j,segments},workDir:work,ffmpeg,ffprobe});
- await logEvent(row,"segment_render_completed","segment_rendering","completed","All video segments rendered in sequence.",{segmentCount:rendered.clips.length});
- const srt=path.join(work,"captions.srt");const narrationAlignment=await transcribe(adjusted);if(!Array.isArray(narrationAlignment.segments)||!narrationAlignment.segments.length)throw new Error("Whisper could not align captions to the generated narration audio.");await writeSubtitles(narrationAlignment,srt);
+ const srt=path.join(work,"captions.srt");
+ const narrationAlignment=await transcribe(adjusted);
+ if(!Array.isArray(narrationAlignment.segments)||!narrationAlignment.segments.length||!Array.isArray(narrationAlignment.words)||!narrationAlignment.words.length)throw new Error("Whisper could not produce word-level timestamps for the generated narration.");
+ await writeSubtitles(narrationAlignment,srt);
+ if(!Array.isArray(j.sceneAssets)||j.sceneAssets.length!==10)throw new Error("This video requires 10 uploaded source images, one for each approved narration scene. No generated-image fallback is allowed.");
+ const sceneAssets=[];
+ for(const asset of j.sceneAssets){
+  if(!asset.storagePath||!Number.isInteger(Number(asset.sequence)))throw new Error("Uploaded source-image manifest is invalid.");
+  const {data,error}=await db.storage.from("generated-videos").download(asset.storagePath);
+  if(error||!data)throw new Error("Could not download uploaded source image for scene "+asset.sequence+": "+(error?.message||"file missing"));
+  sceneAssets.push({sequence:Number(asset.sequence),buffer:Buffer.from(await data.arrayBuffer()),mimeType:String(asset.mimeType||data.type||"image/jpeg")});
+ }
+ await logEvent(row,"image_analysis_started","visual_understanding","started","Analysing the owner's uploaded images and aligning visible regions to word-level narration timestamps.",{segmentCount:segments.length,visualMode:"uploaded_image_animation",sourceImageCount:sceneAssets.length});
+ const rendered=await renderSegments({job:{...j,segments},workDir,ffmpeg,ffprobe,sceneAssets,narrationAlignment});
+ await logEvent(row,"segment_render_completed","segment_rendering","completed","Uploaded source images were animated and rendered in narration order.",{segmentCount:rendered.clips.length,visualMode:"uploaded_image_animation",imageAnalyses:rendered.imageAnalyses??[]});
  const duration=await muxFinal({silent:rendered.silent,audio:adjusted,subtitles:srt,final,ffmpeg,ffprobe});
  const asr=narrationAlignment,results=[];for(let i=0;i<rendered.clips.length;i++){await upload(rendered.clips[i],segments[i].outputStoragePath);results.push({sequence:segments[i].sequence,storagePath:segments[i].outputStoragePath,status:"completed"});}
  await upload(final,j.storage.finalPath);
